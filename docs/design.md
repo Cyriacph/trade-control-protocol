@@ -1,0 +1,47 @@
+# Trade Control Protocol — Design (v0, condensed)
+
+> This file is the memory of the design conversation. Update it when the design moves.
+
+## Pitch
+A presence-required incremental logistics game: draw routes between worlds, buy the
+ships that fly them, and watch a graph of your own making congest and compound.
+No clicking, no offline progress: the galaxy only moves while the game runs.
+Desktop-first (Godot 4), Steam someday.
+
+## Pillars
+1. Everything is transport. The only verb is routing cargo; all systems consume it.
+2. Theorems are walls. Concepts (planarity, edge coloring, flow) appear as economic
+   pressure before any text names them. See docs/ledger.md for the concept map.
+3. Every era is a subtraction. Each dimension removes a constraint the player believed in.
+
+## The era ladder
+- 1D: one line A<->B, the ore/food loop. The line saturates; the player must expand.
+- 2D: planar routing. Crossing penalties are money. E <= 3V-6 as a felt wall.
+- 3D REVEAL: the player was in 3D all along; the 2D view was one orthographic
+  projection. Phantom crossings resolve by flipping views (XY / XZ / YZ).
+- 4D: time slots. Congestion migrates from space into the schedule.
+  Edge coloring, deadlock, starvation: an OS course wearing a hat.
+- Gates: routes become wormholes (edge contraction). Distance dies; topology and
+  time remain. The Weave: the network itself as the final megastructure.
+- Endgame antagonist: the expansion of space. Answered by density and gates.
+
+## Systems
+- Economy: planets produce/consume per second; ships carry stock along routes and
+  sell at consumers. Planet levels grow with deliveries; growth creates demand.
+- Fog of war: the map renders only where charted. Scouts are ships that chart
+  corridors (lines, not discs). Light-lag: distant telemetry arrives late.
+- Scanner tiers gate fog strata; built from exotic resources (a separate resource
+  family from bulk; two economies cross-fed by the network).
+- Research: labs are orbital buildings fed by cargo streams (no click-to-research).
+  Branches: propulsion, sensors, industry, physics, xenology (unlocks at contact).
+- The Client (spoiler-gated): discovered mid-game at a "node that is not a world".
+  Pays absurdly well. Invoices become quotas; missing a quota marks a node as
+  collateral, then it is eaten (node deletion: its edges die, regions can
+  disconnect). While fed, it holds the galaxy together against expansion.
+  Prestige: it eventually eats the galaxy and carries you to the next.
+- Naming/voice: deadpan corporate. The Client is "Client Zero". Scout logs read
+  like packet capture ("region does not close"). Never explain the joke.
+
+## Demo scope (current milestone)
+One star, two planets (Ferro ore <-> Verdan food), ships hauling both directions,
+credits accruing, HUD. Next: third planet + dock queues + first crossing penalty.

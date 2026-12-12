@@ -1,0 +1,4 @@
+{
+	"ore": { "name": "Ore", "price": 3.0 },
+	"food": { "name": "Food", "price": 4.0 }
+}

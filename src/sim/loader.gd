@@ -1,0 +1,26 @@
+class_name Data
+extends RefCounted
+## Loads and validates data/*.json. Missing files or fields fail loudly:
+## a data bug should kill the boot, not corrupt an hour of play.
+
+
+static func load_json(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		push_error("Data: cannot open %s" % path)
+		return {}
+	var parsed = JSON.parse_string(f.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_error("Data: invalid JSON in %s" % path)
+		return {}
+	return parsed
+
+
+static func validate_world(data: Dictionary) -> void:
+	for p in data.get("planets", []):
+		for key in ["id", "name", "kind", "color", "pos"]:
+			if not p.has(key):
+				push_error("Data: planet missing '%s' in %s" % [key, str(p.get("name", p))])
+	for r in data.get("routes", []):
+		if r.size() != 2:
+			push_error("Data: route must have exactly 2 stops: %s" % str(r))
