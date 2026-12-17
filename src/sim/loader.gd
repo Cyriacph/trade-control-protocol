@@ -17,10 +17,16 @@ static func load_json(path: String) -> Dictionary:
 
 
 static func validate_world(data: Dictionary) -> void:
-	for p in data.get("planets", []):
-		for key in ["id", "name", "kind", "color", "pos"]:
-			if not p.has(key):
-				push_error("Data: planet missing '%s' in %s" % [key, str(p.get("name", p))])
+	for s in data.get("systems", []):
+		for key in ["id", "name", "pos", "planets"]:
+			if not s.has(key):
+				push_error("Data: system missing '%s' in %s" % [key, str(s.get("name", s))])
+		if s.get("pos", []).size() != 2:
+			push_error("Data: system pos must be [x, y]: %s" % str(s.get("name", s)))
+		for p in s.get("planets", []):
+			for key in ["id", "name", "type", "slots", "facilities"]:
+				if not p.has(key):
+					push_error("Data: planet missing '%s' in %s" % [key, str(p.get("name", p))])
 	for r in data.get("routes", []):
 		if r.size() != 2:
 			push_error("Data: route must have exactly 2 stops: %s" % str(r))

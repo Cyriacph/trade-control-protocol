@@ -1,14 +1,16 @@
 shader_type canvas_item;
 
+uniform sampler2D SCREEN_TEXTURE : hint_screen_texture, filter_linear_mipmap;
+
 // Phosphor-monitor overlay: horizontal scanlines, corner-only vignette,
 // faint green tint. No flicker, no chromatic aberration, no noise.
 // Readability-capped: scanlines darken at most 15%, vignette never
 // touches the center of the screen.
 
-uniform float scanline_period_px := 3.0;
-uniform float scanline_max_darken := 0.15;
-uniform float vignette_strength := 0.45;
-uniform vec3 tint := vec3(0.82, 1.0, 0.86);
+uniform float scanline_period_px = 3.0;
+uniform float scanline_max_darken = 0.15;
+uniform float vignette_strength = 0.45;
+uniform vec3 tint = vec3(0.82, 1.0, 0.86);
 
 void fragment() {
 	vec4 col = texture(SCREEN_TEXTURE, SCREEN_UV);

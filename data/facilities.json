@@ -1,0 +1,4 @@
+{
+	"mine": { "produces": "ore", "base": 0.4, "cost": 80.0 },
+	"farm": { "produces": "food", "base": 0.5, "cost": 80.0 }
+}

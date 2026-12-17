@@ -1,0 +1,26 @@
+{
+	"starting_credits": 50.0,
+	"systems": [
+		{
+			"id": "euler",
+			"name": "Euler",
+			"pos": [-220, 0],
+			"demand": { "food": 0.3 },
+			"planets": [
+				{ "id": "euler-b", "name": "Euler b", "type": "mineral", "slots": 2, "facilities": ["mine"] },
+				{ "id": "euler-c", "name": "Euler c", "type": "barren", "slots": 2, "facilities": [] }
+			]
+		},
+		{
+			"id": "dijkstra",
+			"name": "Dijkstra",
+			"pos": [220, 0],
+			"demand": { "ore": 0.4 },
+			"planets": [
+				{ "id": "dijkstra-b", "name": "Dijkstra b", "type": "agri", "slots": 2, "facilities": ["farm"] },
+				{ "id": "dijkstra-c", "name": "Dijkstra c", "type": "barren", "slots": 2, "facilities": [] }
+			]
+		}
+	],
+	"routes": [["euler", "dijkstra"]]
+}

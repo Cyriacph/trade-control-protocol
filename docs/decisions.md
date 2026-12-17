@@ -14,3 +14,10 @@ One line each. Do not re-litigate; add a new entry that supersedes.
 - 2026-12-12 #010 tone: deadpan corporate cosmic horror. Flavor lives in data/flavor/.
 - 2026-12-12 #011 GitHub bridge: AI connection has read access to this repo; commits are made locally by the human. AI reads repo state, writes code, hands over diffs.
 - 2026-12-12 #012 crt overlay: phosphor effect (scanlines capped at 15% darkening, corner-only vignette, faint green tint) as a layer-100 CanvasLayer over the whole viewport; F1 (toggle_crt) shows/hides it, default ON; view-only, readability-capped.
+- 2026-12-17 #013 macro map: the graph nodes are systems; planets are facility slots inside them. Edges (routes) exist between systems only.
+- 2026-12-17 #014 researcher naming: system names come from CS researchers only (papers, proofs, algorithms). No founders, CEOs, co-founders, capital. Pool in data/names.json.
+- 2026-12-17 #015 retro-terminal art: green/amber phosphor terminal look; resources are shapes (ore = diamond, food = hexagon), never colors.
+- 2026-12-17 #016 ships render as heading triangles (tip forward along travel direction), unmistakable heading.
+- 2026-12-17 #017 facilities/slots/modifiers economy: a planet's facility output is its base rate times the planet type's modifier for that facility; slots cap how many facilities a planet hosts.
+- 2026-12-17 #018 git is human-only: no git commands unless the owner explicitly authorizes git per session; the human reviews, commits, and pushes. Supersedes the agent-branch workflow in #008.
+- 2026-12-17 #019 PROJECT.md is the read-first entry document for any session.
