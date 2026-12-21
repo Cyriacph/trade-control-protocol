@@ -14,7 +14,6 @@ const DIM := Color("343a63") # routes, dim UI text
 const MONEY := Color("ff4d8f") # credits, ships, anything that moves or pays
 const STAR_DIM := Color("2e3354")
 const STAR_BRIGHT := Color("5d6690")
-const STAR_TINT := Color("d9a8c9") # rare tinted stars
 
 const BRIGHTEN := 1.5
 
