@@ -50,8 +50,14 @@ func _test_economy() -> void:
 	Data.validate_world(world)
 	var e := Economy.new()
 	e.setup(world, resources, facilities, planet_types)
-	_check("euler ore 1.2/s", absf(float(e.system_production(e.systems["euler"]).get("ore", 0.0)) - 1.2) < 1e-9)
-	_check("dijkstra food 1.5/s", absf(float(e.system_production(e.systems["dijkstra"]).get("food", 0.0)) - 1.5) < 1e-9)
+	_check(
+		"euler ore 1.2/s",
+		absf(float(e.system_production(e.systems["euler"]).get("ore", 0.0)) - 1.2) < 1e-9
+	)
+	_check(
+		"dijkstra food 1.5/s",
+		absf(float(e.system_production(e.systems["dijkstra"]).get("food", 0.0)) - 1.5) < 1e-9
+	)
 	_check("starts with credits", e.credits.to_float() > 0.0)
 	var before: float = e.credits.to_float()
 	e.tick(400.0)

@@ -19,7 +19,9 @@ var delivered := 0.0
 var time := 0.0
 
 
-func setup(world: Dictionary, res_data: Dictionary, fac_data: Dictionary, ptype_data: Dictionary) -> void:
+func setup(
+	world: Dictionary, res_data: Dictionary, fac_data: Dictionary, ptype_data: Dictionary
+) -> void:
 	resources = res_data
 	facilities = fac_data
 	planet_types = ptype_data
