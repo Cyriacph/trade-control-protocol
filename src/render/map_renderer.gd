@@ -53,11 +53,14 @@ func _draw() -> void:
 		draw_circle(st["pos"], st["size"] * 0.5, Palette.boosted(st["color"]))
 	for id in economy.systems:
 		_draw_system(economy.systems[id])
-	# Routes drawn over the nodes: they run from system center to system center.
+	# Routes drawn over the rings: they run from system center to system center.
 	for r in economy.routes:
 		var a: Vector2 = economy.systems[r[0]]["pos"]
 		var b: Vector2 = economy.systems[r[1]]["pos"]
 		draw_line(a, b, Palette.boosted(Palette.DIM), 1.5, true)
+	# Core dots last, on top of the routes, so lines visibly terminate at the center.
+	for id in economy.systems:
+		draw_circle(economy.systems[id]["pos"], 2.5, Palette.boosted(Palette.STATE))
 	for s in economy.ships:
 		_draw_ship(s)
 
@@ -65,7 +68,6 @@ func _draw() -> void:
 func _draw_system(s: Dictionary) -> void:
 	var pos: Vector2 = s["pos"]
 	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.boosted(Palette.STATE), 1.5, true)
-	draw_circle(pos, 2.5, Palette.boosted(Palette.STATE))
 	var i := 0
 	for res in s["produces"]:
 		_draw_glyph(String(res), pos + Vector2(-NODE_RADIUS - 8.0 - i * 12.0, 0.0))
