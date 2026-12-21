@@ -5,11 +5,14 @@ extends CanvasLayer
 var economy: Economy
 var credits_label: Label
 var stock_label: Label
+var font: SystemFont
 
 
 func _ready() -> void:
-	credits_label = _label(Vector2(16.0, 12.0), 20)
-	stock_label = _label(Vector2(16.0, 44.0), 13)
+	font = SystemFont.new()
+	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "Menlo", "monospace"])
+	credits_label = _label(Vector2(16.0, 12.0), 20, Palette.MONEY)
+	stock_label = _label(Vector2(16.0, 44.0), 13, Palette.LABEL)
 
 
 func _process(_delta: float) -> void:
@@ -26,9 +29,11 @@ func _process(_delta: float) -> void:
 	stock_label.text = "\n".join(lines)
 
 
-func _label(pos: Vector2, size: int) -> Label:
+func _label(pos: Vector2, size: int, col: Color) -> Label:
 	var l := Label.new()
 	l.position = pos
+	l.add_theme_font_override("font", font)
 	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
 	add_child(l)
 	return l

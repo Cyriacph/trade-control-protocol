@@ -92,7 +92,7 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(-4000.0, -4000.0, 8000.0, 8000.0), Palette.VOID)
 	for st in stars:
-		draw_circle(st["pos"], st["size"] * 0.5, Palette.boosted(st["color"]))
+		draw_circle(st["pos"], st["size"] * 0.5, st["color"])
 	for id in economy.systems:
 		_draw_system(economy.systems[id])
 	# Route lines trimmed to the ring edges: they touch the rings, never pierce them.
@@ -100,20 +100,20 @@ func _draw() -> void:
 		var a: Vector2 = economy.systems[r[0]]["pos"]
 		var b: Vector2 = economy.systems[r[1]]["pos"]
 		var dir := (b - a).normalized()
-		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.boosted(Palette.DIM), 1.5, true)
+		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.DIM, 1.5, true)
 	# Core dots on top of everything node-related.
 	for id in economy.systems:
-		draw_circle(economy.systems[id]["pos"], 2.5, Palette.boosted(Palette.STATE))
+		draw_circle(economy.systems[id]["pos"], 2.5, Palette.STATE)
 	for s in economy.ships:
 		_draw_ship(s)
 
 
 func _draw_system(s: Dictionary) -> void:
 	var pos: Vector2 = s["pos"]
-	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.boosted(Palette.STATE), 1.5, true)
+	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.STATE, 1.5, true)
 	var i := 0
 	for res in s["produces"]:
-		_draw_glyph(String(res), pos + Vector2(-30.0 - i * 14.0, 0.0))
+		_draw_glyph(String(res), pos + Vector2(-30.0 - i * 14.0, -12.0))
 		i += 1
 	draw_string(
 		font,
@@ -122,7 +122,7 @@ func _draw_system(s: Dictionary) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER,
 		200.0,
 		14,
-		Palette.boosted(Palette.LABEL)
+		Palette.LABEL
 	)
 
 
@@ -140,7 +140,7 @@ func _draw_glyph(res: String, at: Vector2) -> void:
 			pts.append(at + Vector2(cos(ang), sin(ang)) * 4.5)
 	else:
 		return
-	draw_colored_polygon(pts, Palette.boosted(Palette.STATE))
+	draw_colored_polygon(pts, Palette.STATE)
 
 
 func _draw_ship(s: Dictionary) -> void:
@@ -157,4 +157,4 @@ func _draw_ship(s: Dictionary) -> void:
 		at + Vector2(-5.0, 4.5).rotated(angle),
 		at + Vector2(-5.0, -4.5).rotated(angle)
 	])
-	draw_colored_polygon(pts, Palette.boosted(Palette.MONEY))
+	draw_colored_polygon(pts, Palette.MONEY)
