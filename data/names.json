@@ -1,0 +1,11 @@
+{
+	"_note": "System names come from computer-science researchers only (papers, proofs, algorithms). Never founders, CEOs, co-founders, or venture capital.",
+	"names": [
+		"Euler", "Dijkstra", "Turing", "Knuth", "Noether", "Shannon", "Church", "Kleene",
+		"Curry", "Lamport", "Liskov", "Karp", "Cook", "Tarjan", "Hopcroft", "Ullman",
+		"Kuratowski", "Vizing", "Codd", "Hamming", "Huffman", "Floyd", "Rivest", "Shamir",
+		"Adleman", "Diffie", "Hellman", "Milner", "Hoare", "Rabin", "SparckJones", "Hopper",
+		"Aho", "Sethi", "Dwork", "Naor", "Guerraoui", "Zwaenepoel", "Faltings", "Dillenbourg",
+		"Odersky", "Bugnion"
+	]
+}

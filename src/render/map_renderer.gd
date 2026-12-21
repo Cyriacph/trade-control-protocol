@@ -1,17 +1,86 @@
 class_name MapRenderer
 extends Node2D
-## Draws the system from economy state. Pure view: reads, never mutates.
+## Draws the macro map from economy state: static seeded starfield, stroked
+## rings, shape glyphs for resources, heading-triangle ships, ring-trimmed
+## route lines. Pure view: reads, never mutates.
+## Color is information: stars are monochrome (STAR_DIM/STAR_BRIGHT only);
+## only game objects (nodes, glyphs, ships) are colored.
+
+const NODE_RADIUS := 14.0
+const STAR_COUNT := 400
+const KEEPOUT_NODE := 90.0
+const KEEPOUT_ROUTE := 28.0
+const HUD_BLOCK := Vector2(340.0, 110.0) # top-left viewport block, px
 
 var economy: Economy
-
-const BG := Color("07090f")
-const ROUTE := Color("39445a")
-const LABEL := Color("c9d4e4")
-const SHIP := Color("e8eef7")
+var font: SystemFont
+var stars: Array = []
 
 
 func _ready() -> void:
 	position = Vector2(640.0, 360.0)
+	font = SystemFont.new()
+	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "Menlo", "monospace"])
+	_make_stars()
+
+
+func _make_stars() -> void:
+	## Static starfield, generated once with a fixed seed: identical every
+	## run, never flickers. Reference points for the player, not a screensaver.
+	## Keep-out zones (system nodes, route lines, HUD block) are computed from
+	## live economy state and rejection-sampled; the fixed seed keeps the
+	## resampling deterministic (same seed -> same starfield every run).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var hud_rect := Rect2(-position, HUD_BLOCK)
+	for i in STAR_COUNT:
+		stars.append(_sample_star(rng, hud_rect))
+
+
+func _sample_star(rng: RandomNumberGenerator, hud_rect: Rect2) -> Dictionary:
+	var pos := Vector2.ZERO
+	for attempt in 100:
+		pos = Vector2(rng.randf_range(-position.x, position.x), rng.randf_range(-position.y, position.y))
+		if hud_rect.has_point(pos):
+			continue
+		if _in_node_keepout(pos) or _in_route_keepout(pos):
+			continue
+		break
+	var roll := rng.randf()
+	var col := Palette.STAR_DIM
+	var size := 1.0
+	if roll >= 0.70:
+		col = Palette.STAR_BRIGHT
+		size = 1.5
+	return {"pos": pos, "color": col, "size": size}
+
+
+func _in_node_keepout(p: Vector2) -> bool:
+	if economy == null:
+		return false
+	for id in economy.systems:
+		if p.distance_to(economy.systems[id]["pos"]) < KEEPOUT_NODE:
+			return true
+	return false
+
+
+func _in_route_keepout(p: Vector2) -> bool:
+	if economy == null:
+		return false
+	for r in economy.routes:
+		var a: Vector2 = economy.systems[r[0]]["pos"]
+		var b: Vector2 = economy.systems[r[1]]["pos"]
+		if _point_segment_dist(p, a, b) < KEEPOUT_ROUTE:
+			return true
+	return false
+
+
+func _point_segment_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	if ab.length_squared() == 0.0:
+		return p.distance_to(a)
+	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
 
 
 func _process(_delta: float) -> void:
@@ -21,26 +90,71 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	if economy == null:
 		return
-	draw_rect(Rect2(-4000.0, -4000.0, 8000.0, 8000.0), BG)
+	draw_rect(Rect2(-4000.0, -4000.0, 8000.0, 8000.0), Palette.VOID)
+	for st in stars:
+		draw_circle(st["pos"], st["size"] * 0.5, st["color"])
+	for id in economy.systems:
+		_draw_system(economy.systems[id])
+	# Route lines trimmed to the ring edges: they touch the rings, never pierce them.
 	for r in economy.routes:
-		var a: Vector2 = economy.planets[r[0]]["pos"]
-		var b: Vector2 = economy.planets[r[1]]["pos"]
-		draw_line(a, b, ROUTE, 2.0, true)
-	for id in economy.planets:
-		var p: Dictionary = economy.planets[id]
-		var pos: Vector2 = p["pos"]
-		var radius := 26.0 if String(p.get("kind", "planet")) == "star" else 10.0
-		var col := Color(String(p["color"]))
-		draw_circle(pos, radius + 4.0, col.darkened(0.65))
-		draw_circle(pos, radius, col)
-		draw_string(
-			ThemeDB.fallback_font,
-			pos + Vector2(-20.0, radius + 24.0),
-			String(p["name"]),
-			HORIZONTAL_ALIGNMENT_CENTER,
-			-1.0,
-			14,
-			LABEL
-		)
+		var a: Vector2 = economy.systems[r[0]]["pos"]
+		var b: Vector2 = economy.systems[r[1]]["pos"]
+		var dir := (b - a).normalized()
+		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.DIM, 1.5, true)
+	# Core dots on top of everything node-related.
+	for id in economy.systems:
+		draw_circle(economy.systems[id]["pos"], 2.5, Palette.STATE)
 	for s in economy.ships:
-		draw_circle(economy.ship_position(s), 3.5, SHIP)
+		_draw_ship(s)
+
+
+func _draw_system(s: Dictionary) -> void:
+	var pos: Vector2 = s["pos"]
+	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.STATE, 1.5, true)
+	var i := 0
+	for res in s["produces"]:
+		_draw_glyph(String(res), pos + Vector2(-30.0 - i * 14.0, -12.0))
+		i += 1
+	draw_string(
+		font,
+		pos + Vector2(-100.0, NODE_RADIUS + 18.0),
+		String(s["name"]).to_upper(),
+		HORIZONTAL_ALIGNMENT_CENTER,
+		200.0,
+		14,
+		Palette.LABEL
+	)
+
+
+func _draw_glyph(res: String, at: Vector2) -> void:
+	## Unmistakable shapes only: ore = diamond, food = hexagon.
+	var pts := PackedVector2Array()
+	if res == "ore":
+		pts = PackedVector2Array([
+			at + Vector2(0.0, -4.5), at + Vector2(4.0, 0.0),
+			at + Vector2(0.0, 4.5), at + Vector2(-4.0, 0.0)
+		])
+	elif res == "food":
+		for k in 6:
+			var ang := TAU * float(k) / 6.0
+			pts.append(at + Vector2(cos(ang), sin(ang)) * 4.5)
+	else:
+		return
+	draw_colored_polygon(pts, Palette.STATE)
+
+
+func _draw_ship(s: Dictionary) -> void:
+	## Heading triangle only: tip forward along the travel vector. No other markers.
+	var a: Vector2 = economy.systems[s["from"]]["pos"]
+	var b: Vector2 = economy.systems[s["to"]]["pos"]
+	var dir := (b - a).normalized()
+	if dir == Vector2.ZERO:
+		return
+	var at: Vector2 = economy.ship_position(s)
+	var angle := dir.angle()
+	var pts := PackedVector2Array([
+		at + Vector2(7.0, 0.0).rotated(angle),
+		at + Vector2(-5.0, 4.5).rotated(angle),
+		at + Vector2(-5.0, -4.5).rotated(angle)
+	])
+	draw_colored_polygon(pts, Palette.MONEY)

@@ -13,7 +13,9 @@
 - Name things after what they mean in the fiction, not in the math.
 
 ## Workflow
-- Never push to main after the initial scaffold. Branch agent/<thing>, open a PR.
+- Git is human-only: no git commands unless the owner explicitly authorizes
+  git in the session. The human reviews, commits, and pushes; agent output
+  is uncommitted working-tree changes.
 - Conventional commits: feat, fix, chore, docs, test, balance.
 - CI green before review. A PR is reviewed by playing it.
 
@@ -22,3 +24,7 @@
 - Never explain a joke. Never name a theorem before the player has hit it
   as a mechanic (docs/ledger.md is the map).
 - Scout logs read like telemetry, not prose.
+- System names come from CS researchers only (papers, proofs, algorithms);
+  never founders, CEOs, co-founders, capital. Pool: data/names.json.
+- Art is green/amber retro terminal; resources are shapes (ore = diamond,
+  food = hexagon), never colors.

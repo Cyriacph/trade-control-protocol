@@ -1,0 +1,5 @@
+{
+	"mineral": { "name": "Mineral", "modifiers": { "mine": 3.0 } },
+	"agri": { "name": "Agri", "modifiers": { "farm": 3.0 } },
+	"barren": { "name": "Barren", "modifiers": {} }
+}

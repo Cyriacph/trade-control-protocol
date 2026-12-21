@@ -26,8 +26,12 @@ Desktop-first (Godot 4), Steam someday.
 - Endgame antagonist: the expansion of space. Answered by density and gates.
 
 ## Systems
-- Economy: planets produce/consume per second; ships carry stock along routes and
-  sell at consumers. Planet levels grow with deliveries; growth creates demand.
+- Economy (macro): systems are the graph nodes, each with a position, a demand
+  table, and planets that are facility slots. A facility's output is its base
+  rate times the host planet type's modifier (mine on mineral, farm on agri).
+  Ships carry stock along routes between systems and sell at systems whose
+  demand includes the cargo; back-haul loading on the return leg. Planet
+  levels grow with deliveries; growth creates demand.
 - Fog of war: the map renders only where charted. Scouts are ships that chart
   corridors (lines, not discs). Light-lag: distant telemetry arrives late.
 - Scanner tiers gate fog strata; built from exotic resources (a separate resource
@@ -43,5 +47,6 @@ Desktop-first (Godot 4), Steam someday.
   like packet capture ("region does not close"). Never explain the joke.
 
 ## Demo scope (current milestone)
-One star, two planets (Ferro ore <-> Verdan food), ships hauling both directions,
-credits accruing, HUD. Next: third planet + dock queues + first crossing penalty.
+Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
+on their planets, ships hauling both directions, credits accruing, retro-terminal
+map + HUD with CRT overlay. Next: third system + route drawing + dock queues.

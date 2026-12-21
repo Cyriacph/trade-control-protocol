@@ -12,7 +12,7 @@ Theorems are walls. The map is a projection. The client is hungry.
 
 ## Run it
 
-1. Install Godot 4.5-stable (or newest 4.x stable) from godot.org.
+1. Install Godot 4.7 (or newest 4.x stable) from godot.org.
 2. Import this folder in Godot, open the project.
 3. Press F5.
 

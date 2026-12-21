@@ -6,11 +6,13 @@ var crt_overlay: CRTOverlay
 
 
 func _ready() -> void:
-	var world: Dictionary = Data.load_json("res://data/planets.json")
+	var world: Dictionary = Data.load_json("res://data/systems.json")
 	var resources: Dictionary = Data.load_json("res://data/resources.json")
+	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
+	var planet_types: Dictionary = Data.load_json("res://data/planet_types.json")
 	Data.validate_world(world)
 	economy = Economy.new()
-	economy.setup(world, resources)
+	economy.setup(world, resources, facilities, planet_types)
 	var map_view := MapRenderer.new()
 	map_view.economy = economy
 	add_child(map_view)

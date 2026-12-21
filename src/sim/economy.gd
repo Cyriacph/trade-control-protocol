@@ -1,37 +1,61 @@
 class_name Economy
 extends RefCounted
-## Headless home-system economy. Pure state + tick(): no rendering, no Nodes.
+## Headless macro economy. Systems are the graph nodes; planets are facility
+## slots inside them. Pure state + tick(): no rendering, no Nodes.
 ## Ships loop on 2-stop routes: load what the origin produces and the
-## destination consumes, deliver, take the back-haul, repeat.
+## destination demands, deliver, take the back-haul, repeat.
 
 const SHIP_SPEED := 0.08
 const SHIP_CAPACITY := 10.0
 
 var credits: BigNum
-var planets: Dictionary = {}
+var systems: Dictionary = {}
 var resources: Dictionary = {}
+var facilities: Dictionary = {}
+var planet_types: Dictionary = {}
 var routes: Array = []
 var ships: Array = []
 var delivered := 0.0
 var time := 0.0
 
 
-func setup(data: Dictionary, res_data: Dictionary) -> void:
+func setup(
+	world: Dictionary, res_data: Dictionary, fac_data: Dictionary, ptype_data: Dictionary
+) -> void:
 	resources = res_data
-	credits = BigNum.from(float(data.get("starting_credits", 50.0)))
-	for p in data.get("planets", []):
+	facilities = fac_data
+	planet_types = ptype_data
+	credits = BigNum.from(float(world.get("starting_credits", 50.0)))
+	for s in world.get("systems", []):
+		s["produces"] = system_production(s)
 		var stock := {}
-		for res in p.get("produces", {}):
+		for res in s["produces"]:
 			stock[res] = 0.0
-		for res in p.get("consumes", {}):
+		for res in s.get("demand", {}):
 			stock[res] = 0.0
-		p["stock"] = stock
-		p["pos"] = Vector2(p["pos"][0], p["pos"][1])
-		planets[p["id"]] = p
-	for r in data.get("routes", []):
+		s["stock"] = stock
+		s["pos"] = Vector2(s["pos"][0], s["pos"][1])
+		systems[s["id"]] = s
+	for r in world.get("routes", []):
 		routes.append([String(r[0]), String(r[1])])
 		add_ship(String(r[0]), String(r[1]))
 		add_ship(String(r[1]), String(r[0]))
+
+
+func system_production(s: Dictionary) -> Dictionary:
+	## Aggregated output per resource: each facility's base rate times the
+	## host planet type's modifier for that facility, summed over all planets.
+	var out := {}
+	for p in s.get("planets", []):
+		var mods: Dictionary = planet_types.get(String(p.get("type", "")), {}).get("modifiers", {})
+		for fac in p.get("facilities", []):
+			var fd: Dictionary = facilities.get(String(fac), {})
+			var res := String(fd.get("produces", ""))
+			if res == "":
+				continue
+			var mult := float(mods.get(String(fac), 1.0))
+			out[res] = float(out.get(res, 0.0)) + float(fd.get("base", 0.0)) * mult
+	return out
 
 
 func add_ship(from_id: String, to_id: String) -> void:
@@ -42,23 +66,23 @@ func add_ship(from_id: String, to_id: String) -> void:
 
 func tick(delta: float) -> void:
 	time += delta
-	for id in planets:
-		var p: Dictionary = planets[id]
-		for res in p.get("produces", {}):
-			p["stock"][res] = float(p["stock"][res]) + float(p["produces"][res]) * delta
-		for res in p.get("consumes", {}):
-			p["stock"][res] = maxf(0.0, float(p["stock"][res]) - float(p["consumes"][res]) * delta)
+	for id in systems:
+		var s: Dictionary = systems[id]
+		for res in s["produces"]:
+			s["stock"][res] = float(s["stock"][res]) + float(s["produces"][res]) * delta
+		for res in s.get("demand", {}):
+			s["stock"][res] = maxf(0.0, float(s["stock"][res]) - float(s["demand"][res]) * delta)
 	for s in ships:
 		s["progress"] += SHIP_SPEED * delta
-		if s["progress"] >= 1.0:
-			s["progress"] = 0.0
+		while s["progress"] >= 1.0:
+			s["progress"] -= 1.0
 			_arrive(s)
 
 
 func _arrive(s: Dictionary) -> void:
-	var dest: Dictionary = planets[s["to"]]
+	var dest: Dictionary = systems[s["to"]]
 	var res: String = s["cargo_res"]
-	if res != "" and dest.get("consumes", {}).has(res):
+	if res != "" and dest.get("demand", {}).has(res):
 		var units: float = s["cargo"]
 		dest["stock"][res] = float(dest["stock"][res]) + units
 		credits = credits.add(BigNum.from(units * price(res)))
@@ -72,10 +96,10 @@ func _arrive(s: Dictionary) -> void:
 
 
 func _load(s: Dictionary, at_id: String, toward_id: String) -> void:
-	var at: Dictionary = planets[at_id]
-	var toward: Dictionary = planets[toward_id]
-	for res in at.get("produces", {}):
-		if toward.get("consumes", {}).has(res):
+	var at: Dictionary = systems[at_id]
+	var toward: Dictionary = systems[toward_id]
+	for res in at["produces"]:
+		if toward.get("demand", {}).has(res):
 			var take := minf(SHIP_CAPACITY, float(at["stock"][res]))
 			at["stock"][res] = float(at["stock"][res]) - take
 			s["cargo"] = take
@@ -90,6 +114,6 @@ func price(res: String) -> float:
 
 
 func ship_position(s: Dictionary) -> Vector2:
-	var a: Vector2 = planets[s["from"]]["pos"]
-	var b: Vector2 = planets[s["to"]]["pos"]
+	var a: Vector2 = systems[s["from"]]["pos"]
+	var b: Vector2 = systems[s["to"]]["pos"]
 	return a.lerp(b, float(s["progress"]))
