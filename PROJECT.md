@@ -21,13 +21,13 @@ algorithms — never founders, CEOs, or capital).
   is uncommitted working-tree changes that the human reviews, commits, pushes.
 - Never touch .godot/ or builds/ or anything outside the repo.
 - No new addons, plugins, or binary assets (fonts, images) without approval.
-  The repo stays text: fonts come from SystemFont.
+  The repo stays text.
 - No balance numbers in code: all content lives in data/*.json. The loader
   fails loudly.
 - Economy state is never float: money and quantities use src/sim/bignum.gd.
 - Player-facing text obeys the AGENTS.md voice: deadpan corporate; systems named
-  for CS researchers; resources are shapes (ore = diamond, food = hexagon),
-  never colors.
+  for CS researchers.
+- UI renders in the default engine theme until the art pass. Art backlog: docs/art_backlog.md.
 - The top bar shows owned things only.
 
 ## Where things are

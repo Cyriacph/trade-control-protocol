@@ -17,9 +17,6 @@ const STAR_COUNT := 400
 const KEEPOUT_NODE := 90.0
 const KEEPOUT_ROUTE := 28.0
 const HUD_BLOCK := Vector2(340.0, 110.0)  # top-left viewport block, px
-## Map center: middle of the free area between the outliner (280px) and
-## the system panel (380px) at 1280x720, so node labels clear both panels.
-const MAP_CENTER := Vector2(590.0, 360.0)
 
 var economy: Economy
 var font: SystemFont
@@ -28,7 +25,10 @@ var selected_system := ""
 
 
 func _ready() -> void:
-	position = MAP_CENTER
+	## position — the map center — is assigned by main.gd BEFORE add_child:
+	## the center of the UI free band, derived from the shell's layout
+	## metrics (UIShell.map_center()), never a hardcoded constant.
+	## Star bounds derive from it below.
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "Menlo", "monospace"])
 	_make_stars()
