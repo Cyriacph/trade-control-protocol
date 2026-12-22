@@ -48,5 +48,10 @@ Desktop-first (Godot 4), Steam someday.
 
 ## Demo scope (current milestone)
 Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
-on their planets, ships hauling both directions, credits accruing, retro-terminal
-map + HUD with CRT overlay. Next: third system + route drawing + dock queues.
+on their planets, ships hauling both directions, credits accruing. Ultraviolet-void
+map with CRT overlay, plus a paradox-style UI shell built in code: top bar
+(credits, income estimate, fleet, delivered), outliner (systems, fleet), system
+panel (demand, planets, slots, build buttons), economy tabs (resources table,
+credits graph), and a MENU popup (CRT, fullscreen, quit). Facility building is
+live: spend credits on planet slots, output scales with planet-type modifiers.
+Next: dock queues.

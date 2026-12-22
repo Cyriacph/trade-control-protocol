@@ -51,7 +51,6 @@ HUD and map, CRT overlay on F1.
 
 ## Roadmap
 
-- Facility building (spend credits on slots)
 - Dock queues
 - Buy-ship
 - Third system + route drawing

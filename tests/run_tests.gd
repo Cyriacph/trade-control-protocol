@@ -9,6 +9,7 @@ func _init() -> void:
 	_test_setup()
 	_test_bignum()
 	_test_economy()
+	_test_building()
 	print("== %d failure(s) ==" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -63,3 +64,45 @@ func _test_economy() -> void:
 	e.tick(400.0)
 	_check("credits grow", e.credits.to_float() > before)
 	_check("cargo delivered", e.delivered > 0.0)
+
+
+func _fresh_economy() -> Economy:
+	## Fresh data per economy: setup() mutates the world dictionary
+	## (produces, stock, facilities), so sharing one load would leak
+	## builds between economies.
+	var world: Dictionary = Data.load_json("res://data/systems.json")
+	var resources: Dictionary = Data.load_json("res://data/resources.json")
+	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
+	var planet_types: Dictionary = Data.load_json("res://data/planet_types.json")
+	Data.validate_world(world)
+	var e := Economy.new()
+	e.setup(world, resources, facilities, planet_types)
+	return e
+
+
+func _test_building() -> void:
+	print("[Building]")
+	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
+	var cost := float(facilities["mine"]["cost"])
+	# starting_credits (50) is below the mine cost (80), so the success
+	# case accrues credits by ticking first: the galaxy only moves while
+	# it runs (presence law). No state is mutated from outside.
+	var e := _fresh_economy()
+	e.tick(400.0)
+	_check("accrued credits cover a mine", e.can_afford(BigNum.from(cost)))
+	var before: float = e.credits.to_float()
+	_check("build mine on euler-c", e.build_facility("euler", "euler-c", "mine"))
+	_check(
+		"credits drop by exactly the data cost", absf((before - e.credits.to_float()) - cost) < 1e-6
+	)
+	_check(
+		"euler ore rate 1.2 -> 1.6",
+		absf(float(e.systems["euler"]["produces"].get("ore", 0.0)) - 1.6) < 1e-9
+	)
+	_check("second mine on euler-c (slot 2)", e.build_facility("euler", "euler-c", "mine"))
+	_check("third mine fails (slots full)", not e.build_facility("euler", "euler-c", "mine"))
+	var poor := _fresh_economy()
+	_check("fresh credits below cost", not poor.can_afford(BigNum.from(cost)))
+	_check("build fails when broke", not poor.build_facility("euler", "euler-c", "mine"))
+	_check("unknown planet fails", not poor.build_facility("euler", "euler-z", "mine"))
+	_check("unknown facility fails", not poor.build_facility("euler", "euler-c", "reactor"))

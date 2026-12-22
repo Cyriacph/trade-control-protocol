@@ -113,6 +113,69 @@ func price(res: String) -> float:
 	return float(resources.get(res, {}).get("price", 1.0))
 
 
+func can_afford(amount: BigNum) -> bool:
+	## Exact BigNum comparison: credits >= amount, no float conversion.
+	## BigNum keeps mantissa in [1, 10) for non-zero values, so comparing
+	## exponent then mantissa is exact.
+	if amount.mantissa == 0.0:
+		return true
+	if credits.mantissa == 0.0:
+		return false
+	if credits.exponent != amount.exponent:
+		return credits.exponent > amount.exponent
+	return credits.mantissa >= amount.mantissa
+
+
+func build_facility(system_id: String, planet_id: String, facility: String) -> bool:
+	## Buys a facility into a planet slot. The only way facilities change;
+	## the UI calls this and never mutates state directly. Fails loudly:
+	## returns false + push_error on unknown planet, full slots, unknown
+	## facility, or insufficient credits.
+	if not systems.has(system_id):
+		push_error("Economy: build_facility unknown system '%s'" % system_id)
+		return false
+	var s: Dictionary = systems[system_id]
+	var planet := {}
+	for p in s.get("planets", []):
+		if String(p.get("id", "")) == planet_id:
+			planet = p
+			break
+	if planet.is_empty():
+		push_error("Economy: build_facility unknown planet '%s' in '%s'" % [planet_id, system_id])
+		return false
+	var facs: Array = planet.get("facilities", [])
+	if facs.size() >= int(planet.get("slots", 0)):
+		push_error("Economy: build_facility planet '%s' slots full" % planet_id)
+		return false
+	if not facilities.has(facility):
+		push_error("Economy: build_facility unknown facility '%s'" % facility)
+		return false
+	var cost := BigNum.from(float(facilities[facility].get("cost", 0.0)))
+	if not can_afford(cost):
+		push_error(
+			(
+				"Economy: build_facility cannot afford '%s' (cost CR %s, have CR %s)"
+				% [facility, cost.to_string_compact(), credits.to_string_compact()]
+			)
+		)
+		return false
+	_spend(cost)
+	facs.append(facility)
+	s["produces"] = system_production(s)
+	for res in s["produces"]:
+		if not s["stock"].has(res):
+			s["stock"][res] = 0.0
+	return true
+
+
+func _spend(amount: BigNum) -> void:
+	## Subtract as BigNum: negate the mantissa and add. No float state.
+	var neg := BigNum.new()
+	neg.mantissa = -amount.mantissa
+	neg.exponent = amount.exponent
+	credits = credits.add(neg)
+
+
 func ship_position(s: Dictionary) -> Vector2:
 	var a: Vector2 = systems[s["from"]]["pos"]
 	var b: Vector2 = systems[s["to"]]["pos"]

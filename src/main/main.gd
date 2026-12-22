@@ -1,8 +1,14 @@
 extends Node2D
 ## Wires the pure economy to its views. The only scene in the game.
+## Selection hub: map clicks and outliner clicks both route through
+## _on_selection_changed, which refreshes the map highlight and the
+## system panel. The CRT toggle stays consistent between F1 and the
+## menu checkbox; menus never pause the sim (presence law).
 
 var economy: Economy
 var crt_overlay: CRTOverlay
+var map_view: MapRenderer
+var shell: UIShell
 
 
 func _ready() -> void:
@@ -13,19 +19,56 @@ func _ready() -> void:
 	Data.validate_world(world)
 	economy = Economy.new()
 	economy.setup(world, resources, facilities, planet_types)
-	var map_view := MapRenderer.new()
+	map_view = MapRenderer.new()
 	map_view.economy = economy
 	add_child(map_view)
-	var hud := HUD.new()
-	hud.economy = economy
-	add_child(hud)
+	shell = UIShell.new()
+	shell.economy = economy
+	add_child(shell)
 	crt_overlay = CRTOverlay.new()
 	add_child(crt_overlay)
+	map_view.selection_changed.connect(_on_selection_changed)
+	shell.system_selected.connect(_on_selection_changed)
+	shell.crt_toggled.connect(_on_crt_toggled)
+	shell.fullscreen_toggled.connect(_on_fullscreen_toggled)
+	shell.quit_pressed.connect(_on_quit_pressed)
+	shell.menu_opened.connect(_sync_menu_state)
+
+
+func _on_selection_changed(system_id: String) -> void:
+	map_view.selected_system = system_id
+	shell.show_system(system_id)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_crt"):
-		crt_overlay.visible = not crt_overlay.visible
+		_set_crt(not crt_overlay.visible)
+
+
+func _on_crt_toggled(on: bool) -> void:
+	_set_crt(on)
+
+
+func _set_crt(on: bool) -> void:
+	crt_overlay.visible = on
+	shell.set_crt_state(on)
+
+
+func _on_fullscreen_toggled(on: bool) -> void:
+	DisplayServer.window_set_mode(
+		DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED
+	)
+
+
+func _on_quit_pressed() -> void:
+	get_tree().quit()
+
+
+func _sync_menu_state() -> void:
+	shell.set_crt_state(crt_overlay.visible)
+	shell.set_fullscreen_state(
+		DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	)
 
 
 func _process(delta: float) -> void:

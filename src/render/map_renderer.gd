@@ -5,16 +5,23 @@ extends Node2D
 ## route lines. Pure view: reads, never mutates.
 ## Color is information: stars are monochrome (STAR_DIM/STAR_BRIGHT only);
 ## only game objects (nodes, glyphs, ships) are colored.
+## Click within ~30 px of a system center selects it (second MONEY ring);
+## clicking empty space deselects. UI clicks never reach here: Controls
+## consume them before unhandled input.
+
+signal selection_changed(system_id: String)
 
 const NODE_RADIUS := 14.0
+const SELECT_RADIUS := 30.0
 const STAR_COUNT := 400
 const KEEPOUT_NODE := 90.0
 const KEEPOUT_ROUTE := 28.0
-const HUD_BLOCK := Vector2(340.0, 110.0) # top-left viewport block, px
+const HUD_BLOCK := Vector2(340.0, 110.0)  # top-left viewport block, px
 
 var economy: Economy
 var font: SystemFont
 var stars: Array = []
+var selected_system := ""
 
 
 func _ready() -> void:
@@ -40,7 +47,9 @@ func _make_stars() -> void:
 func _sample_star(rng: RandomNumberGenerator, hud_rect: Rect2) -> Dictionary:
 	var pos := Vector2.ZERO
 	for attempt in 100:
-		pos = Vector2(rng.randf_range(-position.x, position.x), rng.randf_range(-position.y, position.y))
+		pos = Vector2(
+			rng.randf_range(-position.x, position.x), rng.randf_range(-position.y, position.y)
+		)
 		if hud_rect.has_point(pos):
 			continue
 		if _in_node_keepout(pos) or _in_route_keepout(pos):
@@ -87,6 +96,25 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if economy == null:
+		return
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var local := to_local(event.position)
+	var hit := ""
+	for id in economy.systems:
+		if local.distance_to(economy.systems[id]["pos"]) <= SELECT_RADIUS:
+			hit = String(id)
+			break
+	if hit != selected_system:
+		selected_system = hit
+		selection_changed.emit(selected_system)
+		queue_redraw()
+
+
 func _draw() -> void:
 	if economy == null:
 		return
@@ -104,6 +132,18 @@ func _draw() -> void:
 	# Core dots on top of everything node-related.
 	for id in economy.systems:
 		draw_circle(economy.systems[id]["pos"], 2.5, Palette.STATE)
+	# Selection: a second MONEY ring just outside the normal STATE ring.
+	if selected_system != "" and economy.systems.has(selected_system):
+		draw_arc(
+			economy.systems[selected_system]["pos"],
+			NODE_RADIUS + 4.0,
+			0.0,
+			TAU,
+			48,
+			Palette.MONEY,
+			1.5,
+			true
+		)
 	for s in economy.ships:
 		_draw_ship(s)
 
@@ -130,10 +170,14 @@ func _draw_glyph(res: String, at: Vector2) -> void:
 	## Unmistakable shapes only: ore = diamond, food = hexagon.
 	var pts := PackedVector2Array()
 	if res == "ore":
-		pts = PackedVector2Array([
-			at + Vector2(0.0, -4.5), at + Vector2(4.0, 0.0),
-			at + Vector2(0.0, 4.5), at + Vector2(-4.0, 0.0)
-		])
+		pts = PackedVector2Array(
+			[
+				at + Vector2(0.0, -4.5),
+				at + Vector2(4.0, 0.0),
+				at + Vector2(0.0, 4.5),
+				at + Vector2(-4.0, 0.0)
+			]
+		)
 	elif res == "food":
 		for k in 6:
 			var ang := TAU * float(k) / 6.0
@@ -152,9 +196,11 @@ func _draw_ship(s: Dictionary) -> void:
 		return
 	var at: Vector2 = economy.ship_position(s)
 	var angle := dir.angle()
-	var pts := PackedVector2Array([
-		at + Vector2(7.0, 0.0).rotated(angle),
-		at + Vector2(-5.0, 4.5).rotated(angle),
-		at + Vector2(-5.0, -4.5).rotated(angle)
-	])
+	var pts := PackedVector2Array(
+		[
+			at + Vector2(7.0, 0.0).rotated(angle),
+			at + Vector2(-5.0, 4.5).rotated(angle),
+			at + Vector2(-5.0, -4.5).rotated(angle)
+		]
+	)
 	draw_colored_polygon(pts, Palette.MONEY)
