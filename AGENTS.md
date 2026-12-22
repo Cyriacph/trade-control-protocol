@@ -4,7 +4,11 @@
 1. src/sim/ is pure: RefCounted classes only, no Node, no scene, no rendering.
    The economy must run headless and be testable from tests/.
 2. src/render/ and src/ui/ read sim state; they never own it and never mutate it.
-3. One scene (src/main/main.tscn). Build UI in code, not in the editor.
+3. Root scene stays src/main/main.tscn. UI components may and should be
+   .tscn scene components (text only, e.g. src/ui/components/) — generate
+   them with src/ui/components/generate_components.gd (headless pack/save)
+   or author them as text; never binary. Dynamic content is still built
+   in code from sim state.
 4. All content is JSON in data/. No balance numbers in code. Loader fails loudly.
 5. All money/quantities use src/sim/bignum.gd. Never store economy state as float.
 
