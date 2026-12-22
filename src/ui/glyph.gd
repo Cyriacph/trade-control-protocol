@@ -1,11 +1,16 @@
 class_name Glyph
 extends Control
 ## Resource shape glyph for UI rows. Resources are shapes, never colors:
-## ore = diamond, food = hexagon (AGENTS.md).
+## ore = diamond, food = hexagon (AGENTS.md). On hardware panels the
+## glyph is engraved INK; on the map it stays phosphor STATE.
 
 var res := "":
 	set(v):
 		res = v
+		queue_redraw()
+var col: Color = Palette.STATE:
+	set(v):
+		col = v
 		queue_redraw()
 
 
@@ -38,4 +43,4 @@ static func draw_shape(ci: CanvasItem, p_res: String, c: Vector2, r: float, col:
 
 
 func _draw() -> void:
-	draw_shape(self, res, size * 0.5, 5.0, Palette.STATE)
+	draw_shape(self, res, size * 0.5, 5.0, col)

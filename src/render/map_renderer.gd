@@ -3,20 +3,23 @@ extends Node2D
 ## Draws the macro map from economy state: static seeded starfield, stroked
 ## rings, shape glyphs for resources, heading-triangle ships, ring-trimmed
 ## route lines. Pure view: reads, never mutates.
-## Color is information: stars are monochrome (STAR_DIM/STAR_BRIGHT only);
-## only game objects (nodes, glyphs, ships) are colored.
-## Click within ~30 px of a system center selects it (second MONEY ring);
+## Color is information: stars are monochrome amber-gray (STAR_DIM/
+## STAR_BRIGHT only); only game objects (nodes, glyphs, ships) are colored.
+## Click within ~30 px of a system center selects it (second BRIGHT ring);
 ## clicking empty space deselects. UI clicks never reach here: Controls
 ## consume them before unhandled input.
 
 signal selection_changed(system_id: String)
 
-const NODE_RADIUS := 14.0
+const NODE_RADIUS := 16.0
 const SELECT_RADIUS := 30.0
 const STAR_COUNT := 400
 const KEEPOUT_NODE := 90.0
 const KEEPOUT_ROUTE := 28.0
 const HUD_BLOCK := Vector2(340.0, 110.0)  # top-left viewport block, px
+## Map center: middle of the free area between the outliner (280px) and
+## the system panel (380px) at 1280x720, so node labels clear both panels.
+const MAP_CENTER := Vector2(590.0, 360.0)
 
 var economy: Economy
 var font: SystemFont
@@ -25,7 +28,7 @@ var selected_system := ""
 
 
 func _ready() -> void:
-	position = Vector2(640.0, 360.0)
+	position = MAP_CENTER
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["Cascadia Mono", "Consolas", "Menlo", "monospace"])
 	_make_stars()
@@ -39,17 +42,22 @@ func _make_stars() -> void:
 	## resampling deterministic (same seed -> same starfield every run).
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	var hud_rect := Rect2(-position, HUD_BLOCK)
+	# Sample in local coords covering the whole viewport, whatever the
+	# map center or window size: lo/hi are the viewport corners in local
+	# space.
+	var lo := -position
+	var hi := lo + get_viewport().get_visible_rect().size
+	var hud_rect := Rect2(lo, HUD_BLOCK)
 	for i in STAR_COUNT:
-		stars.append(_sample_star(rng, hud_rect))
+		stars.append(_sample_star(rng, hud_rect, lo, hi))
 
 
-func _sample_star(rng: RandomNumberGenerator, hud_rect: Rect2) -> Dictionary:
+func _sample_star(
+	rng: RandomNumberGenerator, hud_rect: Rect2, lo: Vector2, hi: Vector2
+) -> Dictionary:
 	var pos := Vector2.ZERO
 	for attempt in 100:
-		pos = Vector2(
-			rng.randf_range(-position.x, position.x), rng.randf_range(-position.y, position.y)
-		)
+		pos = Vector2(rng.randf_range(lo.x, hi.x), rng.randf_range(lo.y, hi.y))
 		if hud_rect.has_point(pos):
 			continue
 		if _in_node_keepout(pos) or _in_route_keepout(pos):
@@ -128,19 +136,19 @@ func _draw() -> void:
 		var a: Vector2 = economy.systems[r[0]]["pos"]
 		var b: Vector2 = economy.systems[r[1]]["pos"]
 		var dir := (b - a).normalized()
-		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.DIM, 1.5, true)
+		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.STATE_DIM, 1.5, true)
 	# Core dots on top of everything node-related.
 	for id in economy.systems:
-		draw_circle(economy.systems[id]["pos"], 2.5, Palette.STATE)
-	# Selection: a second MONEY ring just outside the normal STATE ring.
+		draw_circle(economy.systems[id]["pos"], 3.0, Palette.BRIGHT)
+	# Selection: a second BRIGHT ring just outside the normal STATE ring.
 	if selected_system != "" and economy.systems.has(selected_system):
 		draw_arc(
 			economy.systems[selected_system]["pos"],
-			NODE_RADIUS + 4.0,
+			NODE_RADIUS + 5.0,
 			0.0,
 			TAU,
 			48,
-			Palette.MONEY,
+			Palette.BRIGHT,
 			1.5,
 			true
 		)
@@ -153,16 +161,16 @@ func _draw_system(s: Dictionary) -> void:
 	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.STATE, 1.5, true)
 	var i := 0
 	for res in s["produces"]:
-		_draw_glyph(String(res), pos + Vector2(-30.0 - i * 14.0, -12.0))
+		_draw_glyph(String(res), pos + Vector2(-34.0 - i * 16.0, -14.0))
 		i += 1
 	draw_string(
 		font,
-		pos + Vector2(-100.0, NODE_RADIUS + 18.0),
+		pos + Vector2(-100.0, NODE_RADIUS + 24.0),
 		String(s["name"]).to_upper(),
 		HORIZONTAL_ALIGNMENT_CENTER,
 		200.0,
-		14,
-		Palette.LABEL
+		18,
+		Palette.STATE
 	)
 
 
@@ -172,16 +180,16 @@ func _draw_glyph(res: String, at: Vector2) -> void:
 	if res == "ore":
 		pts = PackedVector2Array(
 			[
-				at + Vector2(0.0, -4.5),
-				at + Vector2(4.0, 0.0),
-				at + Vector2(0.0, 4.5),
-				at + Vector2(-4.0, 0.0)
+				at + Vector2(0.0, -5.5),
+				at + Vector2(5.0, 0.0),
+				at + Vector2(0.0, 5.5),
+				at + Vector2(-5.0, 0.0)
 			]
 		)
 	elif res == "food":
 		for k in 6:
 			var ang := TAU * float(k) / 6.0
-			pts.append(at + Vector2(cos(ang), sin(ang)) * 4.5)
+			pts.append(at + Vector2(cos(ang), sin(ang)) * 5.5)
 	else:
 		return
 	draw_colored_polygon(pts, Palette.STATE)
@@ -203,4 +211,4 @@ func _draw_ship(s: Dictionary) -> void:
 			at + Vector2(-5.0, -4.5).rotated(angle)
 		]
 	)
-	draw_colored_polygon(pts, Palette.MONEY)
+	draw_colored_polygon(pts, Palette.BRIGHT)

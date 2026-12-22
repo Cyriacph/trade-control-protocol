@@ -1,10 +1,14 @@
 class_name Outliner
 extends PanelContainer
-## Left column: SYSTEMS (one row per system, click selects) and FLEET
-## (one row per ship: route, cargo glyph, amount). Reads the economy;
+## Left column, 210px wide: SYSTEMS (one 22px row per system, a status
+## LED plus caps name, click selects) and FLEET (one row per ship:
+## route, cargo glyph, amount). 10px inner padding. Data rows 18px in
+## STATE (selected BRIGHT); captions LABEL only. Reads the economy;
 ## selection is emitted upward, never applied here.
 
 signal system_selected(system_id: String)
+
+const ROW_H := 30.0
 
 var economy: Economy
 var font: Font
@@ -18,19 +22,21 @@ class SystemRow:
 	signal pressed(id: String)
 
 	var id := ""
-	var _dot: RingDot
+	var _dot
 	var _name_label: Label
 	var _selected := false
 
 	func _init(p_id: String, p_name: String, p_font: Font, tip: String) -> void:
 		id = p_id
+		custom_minimum_size.y = ROW_H
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		tooltip_text = tip
-		add_theme_constant_override("separation", 8)
-		_dot = RingDot.new()
+		Chrome.tip(self, tip)
+		add_theme_constant_override("separation", 6)
+		_dot = Chrome.led(false, "status")
 		add_child(_dot)
-		_name_label = UIKit.label(p_name.to_upper(), 13, Palette.LABEL, p_font)
+		_name_label = Chrome.label(p_name.to_upper(), 18, Palette.STATE, p_font)
+		_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(_name_label)
 		mouse_entered.connect(_on_hover.bind(true))
 		mouse_exited.connect(_on_hover.bind(false))
@@ -38,15 +44,15 @@ class SystemRow:
 
 	func set_selected(on: bool) -> void:
 		_selected = on
-		_apply_color(Palette.STATE if on else Palette.LABEL)
-		_dot.col = Palette.STATE if on else Palette.DIM
+		_dot.set_on(on)
+		_apply_color(Palette.BRIGHT if on else Palette.STATE)
 
 	func _apply_color(c: Color) -> void:
 		_name_label.add_theme_color_override("font_color", c)
 
 	func _on_hover(inside: bool) -> void:
 		if not _selected:
-			_apply_color(Palette.STATE if inside else Palette.LABEL)
+			_apply_color(Palette.BRIGHT if inside else Palette.STATE)
 
 	func _on_gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
@@ -61,13 +67,17 @@ class FleetRow:
 	var _amount_label: Label
 
 	func _init(p_font: Font) -> void:
+		custom_minimum_size.y = ROW_H
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		add_theme_constant_override("separation", 6)
-		_route_label = UIKit.label("", 12, Palette.LABEL, p_font)
+		_route_label = Chrome.label("", 18, Palette.STATE, p_font)
+		_route_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(_route_label)
 		_glyph = Glyph.new()
+		_glyph.col = Palette.STATE
 		add_child(_glyph)
-		_amount_label = UIKit.label("", 12, Palette.STATE, p_font)
+		_amount_label = Chrome.label("", 18, Palette.STATE, p_font)
+		_amount_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		add_child(_amount_label)
 
 	func update_ship(economy: Economy, s: Dictionary) -> void:
@@ -81,13 +91,13 @@ class FleetRow:
 			_amount_label.text = "%.1f" % float(s["cargo"])
 		else:
 			_amount_label.text = ""
-		tooltip_text = Tooltips.ship(economy, s)
+		Chrome.tip(self, Tooltips.ship(economy, s))
 
 
 func _ready() -> void:
 	if economy == null:
 		return
-	UIKit.style_panel(self)
+	Chrome.style_panel(self, 10.0)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
@@ -95,7 +105,7 @@ func _ready() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 6)
 	scroll.add_child(col)
-	col.add_child(UIKit.header("Systems", font))
+	col.add_child(Chrome.header("Systems", font))
 	var systems_box := VBoxContainer.new()
 	systems_box.add_theme_constant_override("separation", 2)
 	col.add_child(systems_box)
@@ -107,7 +117,7 @@ func _ready() -> void:
 		row.pressed.connect(func(sid: String) -> void: system_selected.emit(sid))
 		systems_box.add_child(row)
 		_system_rows[String(id)] = row
-	col.add_child(UIKit.header("Fleet", font))
+	col.add_child(Chrome.header("Fleet", font))
 	_fleet_box = VBoxContainer.new()
 	_fleet_box.add_theme_constant_override("separation", 2)
 	col.add_child(_fleet_box)

@@ -1,11 +1,13 @@
 class_name UIShell
 extends CanvasLayer
-## Paradox-style UI shell, built in code (one-scene law, decisions #002).
-## Layer 50: below the CRT overlay (100). Panel law: VOID background, 1px
-## STATE border, mono SystemFont, uppercase headers, MONEY only for costs
-## and things that pay. Layout uses explicit rectangles re-fit on resize:
-## anchors do not resolve reliably under a CanvasLayer parent (#021).
-## Designed for 1280x720; the sim never pauses for any of this.
+## Military-amber interface shell. Layer 120, above the CRT overlay
+## (100): the phosphor effect applies to the world only. Flat dark
+## panels float on the void — no bezel frame. Paradox/Stellaris-like
+## proportions at 1280x720: top bar 60px full width (30px CR value),
+## outliner 280px, system panel 380px, economy panel 48% width x 270px,
+## panel gaps 8px, edge margins 10px. Type scale: values 30px, titles
+## 24px, data 18px, captions 16px — never below 13px. Explicit rects
+## re-fit on resize (#021). The sim never pauses for any of this.
 
 signal system_selected(system_id: String)
 signal crt_toggled(on: bool)
@@ -13,16 +15,19 @@ signal fullscreen_toggled(on: bool)
 signal quit_pressed
 signal menu_opened
 
-const TOP_BAR_H := 48.0
-const OUTLINER_W := 250.0
-const SYSTEM_PANEL_W := 340.0
-const TABS_W := 440.0
-const TABS_H := 250.0
-const MARGIN := 8.0
+const TOP_BAR_H := 60.0
+const OUTLINER_W := 280.0
+const SYSTEM_PANEL_W := 380.0
+const TABS_H := 270.0
+const TABS_W_RATIO := 0.48
+const EDGE := 10.0
+const GAP := 8.0
+const TOP_Y := 68.0  # top bar 60 + gap 8
 
 var economy: Economy
 var font: Font
 var root: Control
+var tips: TooltipLayer
 var top_bar: TopBar
 var outliner: Outliner
 var system_panel: SystemPanel
@@ -31,16 +36,23 @@ var menu: MenuPopup
 
 
 func _ready() -> void:
-	layer = 50
-	font = UIKit.make_font()
+	layer = 120
+	font = Chrome.make_font()
 	root = Control.new()
 	root.name = "UIShellRoot"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	tips = TooltipLayer.new()
+	tips.font = font
+	tips.font_size = 16
+	tips.plate_col = Chrome.TIP_BODY
+	tips.text_col = Palette.STATE
+	tips.border_col = Palette.STATE
+	Chrome.tips = tips
+	_build()
+	root.add_child(tips)  # last child: tooltips draw above every panel
 	_fit()
 	get_tree().root.size_changed.connect(_fit)
-	_build()
-	_layout()
 
 
 func _fit() -> void:
@@ -79,16 +91,19 @@ func _build() -> void:
 
 func _layout() -> void:
 	var vp := root.size
+	tips.position = Vector2.ZERO
+	tips.size = vp
 	top_bar.position = Vector2.ZERO
 	top_bar.size = Vector2(vp.x, TOP_BAR_H)
-	outliner.position = Vector2(0.0, TOP_BAR_H)
-	outliner.size = Vector2(OUTLINER_W, vp.y - TOP_BAR_H)
-	economy_tabs.size = Vector2(TABS_W, TABS_H)
-	economy_tabs.position = Vector2(vp.x - TABS_W - MARGIN, vp.y - TABS_H - MARGIN)
-	system_panel.position = Vector2(vp.x - SYSTEM_PANEL_W - MARGIN, TOP_BAR_H + MARGIN)
-	system_panel.size = Vector2(SYSTEM_PANEL_W, vp.y - TOP_BAR_H - TABS_H - 3.0 * MARGIN)
-	menu.position = Vector2(MARGIN, TOP_BAR_H)
-	menu.size = Vector2(280.0, 170.0)
+	outliner.position = Vector2(EDGE, TOP_Y)
+	outliner.size = Vector2(OUTLINER_W, maxf(120.0, vp.y - TOP_Y - EDGE))
+	var tabs_w := roundf(vp.x * TABS_W_RATIO)
+	economy_tabs.size = Vector2(tabs_w, TABS_H)
+	economy_tabs.position = Vector2(vp.x - EDGE - tabs_w, vp.y - EDGE - TABS_H)
+	system_panel.position = Vector2(vp.x - EDGE - SYSTEM_PANEL_W, TOP_Y)
+	system_panel.size = Vector2(SYSTEM_PANEL_W, maxf(120.0, vp.y - EDGE - TABS_H - GAP - TOP_Y))
+	menu.position = Vector2(EDGE, TOP_BAR_H + 4.0)
+	menu.size = Vector2(340.0, 230.0)
 
 
 func _on_menu_pressed() -> void:

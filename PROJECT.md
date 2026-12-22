@@ -28,6 +28,7 @@ algorithms — never founders, CEOs, or capital).
 - Player-facing text obeys the AGENTS.md voice: deadpan corporate; systems named
   for CS researchers; resources are shapes (ore = diamond, food = hexagon),
   never colors.
+- The top bar shows owned things only.
 
 ## Where things are
 

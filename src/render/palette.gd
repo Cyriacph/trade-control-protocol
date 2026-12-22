@@ -1,17 +1,24 @@
 class_name Palette
 extends RefCounted
-## Central palette — every game color lives here. "Ultraviolet void":
-## state is periwinkle, money/motion is coral-pink, the void is near-black blue.
+## Central palette — military-amber phosphor per the reference board.
+## Flat, dark, sharp, dense. Every game color lives here. These are art
+## constants, not balance numbers; this file is the single source of
+## truth. No draw-time color transforms, ever: these values are the only
+## place brightness lives.
 ##
-## These are art constants, not balance numbers: the "all content in
-## data/*.json" law covers game content and balance tuning, not colors.
-## This file is the single source of truth for the palette.
-## No draw-time color transforms: channel clamping turns periwinkle into white.
+## Roles: STATE primary amber; STATE_DIM routes, gridlines, disabled text,
+## dim borders; LABEL secondary text; BRIGHT money/motion (credits, ships,
+## core dots, selection); ALERT reserved for failures and jams — use
+## sparingly; LED_GREEN hardware status LEDs only.
 
-const VOID := Color("090912") # background
-const STATE := Color("a9b6ff") # nodes, rings, labels, stock lines (the phosphor role)
-const LABEL := Color("8f9cd6") # softer state text
-const DIM := Color("343a63") # routes, dim UI text
-const MONEY := Color("ff4d8f") # credits, ships, anything that moves or pays
-const STAR_DIM := Color("2e3354")
-const STAR_BRIGHT := Color("5d6690")
+const VOID := Color("0a0a0a")  # background
+const PANEL := Color("141414")  # panel bodies
+const FIELD := Color("1a1a1a")  # inset fields, table rows
+const STATE := Color("ffb300")  # borders, rings, labels, primary text
+const STATE_DIM := Color("5c4300")  # routes, gridlines, disabled, dim borders
+const LABEL := Color("c08a2e")  # secondary text
+const BRIGHT := Color("ffdd57")  # money/motion: credits, ships, core dots, selection
+const ALERT := Color("ff4040")  # reserved: failures, jams — use sparingly
+const LED_GREEN := Color("4de05a")  # hardware status LEDs only
+const STAR_DIM := Color("3a3222")
+const STAR_BRIGHT := Color("5a4a28")

@@ -1,10 +1,12 @@
 class_name SystemPanel
 extends PanelContainer
-## Right-side panel for the selected system: name, DEMAND lines, then per
-## planet: name, TYPE badge, SLOT squares, and one BUILD button per facility
-## type in data/facilities.json. Buttons disable when credits are short or
-## slots are full. Clicking an enabled button calls economy.build_facility;
-## this panel never mutates economy state directly.
+## Right-side bay for the selected system, 300px wide: name strip,
+## DEMAND lines, then compact planet rows — name+type on one line,
+## a slots row of 14px squares with 4px gaps (empty = dim dot, built =
+## resource glyph in STATE — shape carries meaning, not color), and one
+## BUILD key per facility type in data/facilities.json. Keys disable
+## when credits are short or slots are full. Clicking an enabled key
+## calls economy.build_facility; this panel never mutates state directly.
 
 signal changed
 
@@ -16,7 +18,7 @@ var _build_buttons: Array = []
 
 
 func _ready() -> void:
-	UIKit.style_panel(self)
+	Chrome.style_panel(self)
 	visible = false
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -45,16 +47,16 @@ func _rebuild() -> void:
 		c.queue_free()
 	_build_buttons.clear()
 	var s: Dictionary = economy.systems[system_id]
-	_content.add_child(UIKit.header(String(s.get("name", system_id)), font))
-	_content.add_child(UIKit.label("DEMAND:", 12, Palette.STATE, font))
+	_content.add_child(Chrome.header(String(s.get("name", system_id)), font))
+	_content.add_child(Chrome.label("DEMAND:", 16, Palette.LABEL, font))
 	var dem: Dictionary = s.get("demand", {})
 	if dem.is_empty():
-		_content.add_child(UIKit.label("NONE. A GIVER.", 12, Palette.LABEL, font))
+		_content.add_child(Chrome.label("NONE. A GIVER.", 18, Palette.STATE, font))
 	for res in dem:
-		var line := UIKit.label(
-			"%s %.1f/s" % [_res_name(String(res)), float(dem[res])], 12, Palette.LABEL, font
+		var line := Chrome.label(
+			"%s %.1f/s" % [_res_name(String(res)), float(dem[res])], 18, Palette.STATE, font, true
 		)
-		line.tooltip_text = Tooltips.resource(economy, String(res))
+		Chrome.tip(line, Tooltips.resource(economy, String(res)))
 		_content.add_child(line)
 	for p in s.get("planets", []):
 		_build_planet_block(p)
@@ -69,20 +71,21 @@ func _build_planet_block(p: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	_content.add_child(box)
+	var tip := Tooltips.planet(economy, p)
+	# Compact planet row: name + type on one line.
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	box.add_child(head)
-	var tip := Tooltips.planet(economy, p)
-	var pname := UIKit.label(String(p.get("name", "")).to_upper(), 13, Palette.STATE, font)
-	pname.tooltip_text = tip
+	var pname := Chrome.label(String(p.get("name", "")).to_upper(), 18, Palette.STATE, font, true)
+	Chrome.tip(pname, tip)
 	head.add_child(pname)
 	var ptype := String(p.get("type", ""))
 	var tname := String(economy.planet_types.get(ptype, {}).get("name", ptype)).to_upper()
-	var badge := UIKit.label("[%s]" % tname, 11, Palette.LABEL, font)
-	badge.tooltip_text = tip
-	head.add_child(badge)
+	var type_label := Chrome.label("[%s]" % tname, 16, Palette.LABEL, font, true)
+	Chrome.tip(type_label, tip)
+	head.add_child(type_label)
 	var slots_row := HBoxContainer.new()
-	slots_row.add_theme_constant_override("separation", 4)
+	slots_row.add_theme_constant_override("separation", 6)
 	box.add_child(slots_row)
 	var facs: Array = p.get("facilities", [])
 	for i in int(p.get("slots", 0)):
@@ -91,7 +94,9 @@ func _build_planet_block(p: Dictionary) -> void:
 			var fac_id := String(facs[i])
 			slot.facility = fac_id
 			slot.res = String(economy.facilities.get(fac_id, {}).get("produces", ""))
-			slot.tooltip_text = Tooltips.facility(economy, fac_id, p)
+			Chrome.tip(slot, Tooltips.facility(economy, fac_id, p))
+		else:
+			Chrome.tip(slot, "EMPTY SLOT. Capacity, unmonetized.")
 		slots_row.add_child(slot)
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 6)
@@ -99,10 +104,8 @@ func _build_planet_block(p: Dictionary) -> void:
 	for fac_id in economy.facilities:
 		var fd: Dictionary = economy.facilities[fac_id]
 		var cost := BigNum.from(float(fd.get("cost", 0.0))).to_string_compact()
-		var b := Button.new()
-		b.text = "%s CR %s" % [String(fac_id).to_upper(), cost]
-		UIKit.style_button(b, font, true)
-		b.tooltip_text = Tooltips.facility(economy, String(fac_id), p)
+		var b := Chrome.button("%s CR %s" % [String(fac_id).to_upper(), cost], font)
+		Chrome.tip(b, Tooltips.facility(economy, String(fac_id), p))
 		b.pressed.connect(_on_build.bind(String(p.get("id", "")), String(fac_id)))
 		build_row.add_child(b)
 		_build_buttons.append(
