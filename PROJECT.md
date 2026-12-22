@@ -21,13 +21,16 @@ algorithms — never founders, CEOs, or capital).
   is uncommitted working-tree changes that the human reviews, commits, pushes.
 - Never touch .godot/ or builds/ or anything outside the repo.
 - No new addons, plugins, or binary assets (fonts, images) without approval.
-  The repo stays text: fonts come from SystemFont.
+  The repo stays text.
 - No balance numbers in code: all content lives in data/*.json. The loader
   fails loudly.
 - Economy state is never float: money and quantities use src/sim/bignum.gd.
 - Player-facing text obeys the AGENTS.md voice: deadpan corporate; systems named
-  for CS researchers; resources are shapes (ore = diamond, food = hexagon),
-  never colors.
+  for CS researchers.
+- UI renders in the default engine theme until the art pass. Art backlog: docs/art_backlog.md.
+- UI components are .tscn scene files (text only); src/main/main.tscn remains
+  the root scene. Component scenes: src/ui/components/generate_components.gd.
+- The top bar shows owned things only.
 
 ## Where things are
 
@@ -35,8 +38,8 @@ algorithms — never founders, CEOs, or capital).
 |---|---|
 | src/sim/ | headless economy: pure RefCounted logic, no rendering |
 | src/render/ | map, ships, fog, CRT overlay (reads sim, never mutates) |
-| src/ui/ | HUD, capture log, contracts (reads sim, never mutates) |
-| src/main/ | the one scene, wires sim to views |
+| src/ui/ | UI panels + scene components in components/ (reads sim, never mutates) |
+| src/main/ | the root scene, wires sim to views |
 | data/ | all content: systems, resources, facilities, planet types, names, flavor |
 | tests/ | headless test runner (tests/run_tests.gd) |
 | docs/ | design (design.md), concept map (ledger.md), decision log (decisions.md) |

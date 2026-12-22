@@ -1,12 +1,17 @@
 class_name EconomyTabs
-extends TabContainer
-## Bottom-right tabbed container. RESOURCES: one row per system x resource
-## (stock, +production, -demand). GRAPH: credits over time (CreditsGraph).
-## Reads the economy once per frame; never mutates it.
+extends PanelContainer
+## Bottom-right economy bay (greybox law, decisions #038): default
+## engine theme. Structure and metrics kept (48% viewport width x 270px,
+## sized by the shell): RESOURCES table (28px rows, one per system x
+## resource: stock, +production, -demand; resource names as text —
+## glyph art suspended) and GRAPH (credits over time). Reads the economy
+## once per frame; never mutates it.
+
+const ROW_H := 28.0
 
 var economy: Economy
-var font: Font
 var graph: CreditsGraph
+var _tabs: TabContainer
 var _grid: GridContainer
 var _rows: Array = []
 var _built_key := ""
@@ -15,29 +20,39 @@ var _built_key := ""
 func _ready() -> void:
 	if economy == null:
 		return
+	_tabs = TabContainer.new()
+	add_child(_tabs)
 	var res_tab := ScrollContainer.new()
 	res_tab.name = "RESOURCES"
 	res_tab.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(res_tab)
+	_tabs.add_child(res_tab)
 	_grid = GridContainer.new()
 	_grid.columns = 5
 	_grid.add_theme_constant_override("h_separation", 14)
-	_grid.add_theme_constant_override("v_separation", 2)
+	_grid.add_theme_constant_override("v_separation", 0)
 	res_tab.add_child(_grid)
+	var graph_margin := MarginContainer.new()
+	graph_margin.name = "GRAPH"
+	graph_margin.add_theme_constant_override("margin_left", 10)
+	graph_margin.add_theme_constant_override("margin_right", 10)
+	graph_margin.add_theme_constant_override("margin_top", 10)
+	graph_margin.add_theme_constant_override("margin_bottom", 10)
+	_tabs.add_child(graph_margin)
 	graph = CreditsGraph.new()
-	graph.name = "GRAPH"
 	graph.economy = economy
-	graph.font = font
-	add_child(graph)
-	add_theme_stylebox_override("panel", UIKit.panel_style())
-	add_theme_font_override("font", font)
-	add_theme_font_size_override("font_size", 12)
-	add_theme_color_override("font_selected_color", Palette.STATE)
-	add_theme_color_override("font_unselected_color", Palette.LABEL)
-	add_theme_stylebox_override("tab_selected", UIKit.panel_style(Palette.STATE, 4.0))
-	add_theme_stylebox_override("tab_unselected", UIKit.panel_style(Palette.DIM, 4.0))
-	add_theme_stylebox_override("tab_hovered", UIKit.panel_style(Palette.LABEL, 4.0))
+	graph_margin.add_child(graph)
 	_rebuild_if_needed()
+
+
+static func _cell(text: String, stop: bool = false) -> Label:
+	## Default-theme table cell; 28px row metric kept as layout.
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size.y = ROW_H
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if stop:
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+	return l
 
 
 func _process(_delta: float) -> void:
@@ -66,35 +81,32 @@ func _rebuild_if_needed() -> void:
 		c.queue_free()
 	_rows.clear()
 	for h in ["SYSTEM", "RESOURCE", "STOCK", "+PROD", "-DEMAND"]:
-		_grid.add_child(UIKit.label(h, 11, Palette.STATE, font))
+		_grid.add_child(_cell(h))
 	for id in economy.systems:
 		var s: Dictionary = economy.systems[id]
 		for res in s["stock"]:
 			var res_id := String(res)
-			_grid.add_child(
-				UIKit.label(String(s.get("name", id)).to_upper(), 11, Palette.LABEL, font)
-			)
-			var cell := HBoxContainer.new()
-			cell.add_theme_constant_override("separation", 4)
-			cell.add_child(Glyph.new(res_id))
-			var nm := UIKit.label(_res_name(res_id), 11, Palette.LABEL, font)
+			_grid.add_child(_cell(String(s.get("name", id)).to_upper()))
+			var nm := _cell(_res_name(res_id), true)
 			nm.tooltip_text = Tooltips.resource(economy, res_id)
-			cell.add_child(nm)
-			_grid.add_child(cell)
-			var stock_label := UIKit.label("", 11, Palette.STATE, font)
-			var prod_label := UIKit.label("", 11, Palette.LABEL, font)
-			var dem_label := UIKit.label("", 11, Palette.LABEL, font)
+			_grid.add_child(nm)
+			var stock_label := _cell("", true)
+			var prod_label := _cell("")
+			var dem_label := _cell("")
 			_grid.add_child(stock_label)
 			_grid.add_child(prod_label)
 			_grid.add_child(dem_label)
-			_rows.append(
-				{
-					"system_id": String(id),
-					"res": res_id,
-					"stock": stock_label,
-					"prod": prod_label,
-					"dem": dem_label
-				}
+			(
+				_rows
+				. append(
+					{
+						"system_id": String(id),
+						"res": res_id,
+						"stock": stock_label,
+						"prod": prod_label,
+						"dem": dem_label,
+					}
+				)
 			)
 
 

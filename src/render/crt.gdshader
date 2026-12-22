@@ -8,7 +8,7 @@ uniform sampler2D SCREEN_TEXTURE : hint_screen_texture, filter_linear_mipmap;
 // corner-only vignette, brightness compensation.
 // Flicker and noise are intentionally OFF (readability law, docs/decisions.md).
 
-uniform vec3 background_color = vec3(0.0353, 0.0353, 0.0706); // Palette.VOID #090912
+uniform vec3 background_color = vec3(0.0392, 0.0392, 0.0392); // Palette.VOID #0a0a0a
 uniform float curvature = 0.02;
 uniform float scanline_count = 270.0;
 uniform float scanline_strength = 0.20;

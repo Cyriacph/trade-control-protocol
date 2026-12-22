@@ -26,5 +26,7 @@ jobs:
           curl -fL -o godot.zip https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip
           unzip -q godot.zip
           mv Godot_v4.7-stable_linux.x86_64 godot
+      - name: Import project (generate global class cache)
+        run: ./godot --headless --path . --import
       - name: Run headless tests
         run: ./godot --headless --path . -s tests/run_tests.gd

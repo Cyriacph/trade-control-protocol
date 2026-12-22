@@ -46,6 +46,22 @@ Desktop-first (Godot 4), Steam someday.
 - Naming/voice: deadpan corporate. The Client is "Client Zero". Scout logs read
   like packet capture ("region does not close"). Never explain the joke.
 
+## The Corporate Ledger
+
+Three entries, one law. Ownership is the whole interface: the top bar shows
+owned things only.
+
+- CREDITS: the only global resource. Earned only by satisfying demand; the
+  only currency for building and investing. One global number.
+- ASSETS: ships and facilities, bought with credits. The engines of production
+  and motion — you own what moves and what makes.
+- CUSTODY: commodities held in system depots, never owned. Converted to
+  credits on delivery to demand. Everything else is spatial.
+
+Law: "You own what moves and what makes; you never own what is made."
+
+Building conditions: credits + free slot + planet type.
+
 ## Demo scope (current milestone)
 Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
 on their planets, ships hauling both directions, credits accruing. Ultraviolet-void

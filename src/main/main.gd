@@ -19,14 +19,21 @@ func _ready() -> void:
 	Data.validate_world(world)
 	economy = Economy.new()
 	economy.setup(world, resources, facilities, planet_types)
-	map_view = MapRenderer.new()
-	map_view.economy = economy
-	add_child(map_view)
 	shell = UIShell.new()
 	shell.economy = economy
 	add_child(shell)
+	map_view = MapRenderer.new()
+	map_view.economy = economy
+	# The map is a component defined by its center: assign the center of
+	# the UI free band, derived from the shell's layout metrics.
+	map_view.position = shell.map_center()
+	add_child(map_view)
 	crt_overlay = CRTOverlay.new()
 	add_child(crt_overlay)
+	# Greybox law (decisions #038): CRT default OFF at startup; F1 and
+	# the menu checkbox toggle it exactly as before.
+	crt_overlay.visible = false
+	shell.layout_refit.connect(_center_map)
 	map_view.selection_changed.connect(_on_selection_changed)
 	shell.system_selected.connect(_on_selection_changed)
 	shell.crt_toggled.connect(_on_crt_toggled)
@@ -38,6 +45,12 @@ func _ready() -> void:
 func _on_selection_changed(system_id: String) -> void:
 	map_view.selected_system = system_id
 	shell.show_system(system_id)
+
+
+func _center_map() -> void:
+	## The shell re-fit (window resize) moved the free band, so re-derive
+	## the map center from the shell's current metrics.
+	map_view.position = shell.map_center()
 
 
 func _unhandled_input(event: InputEvent) -> void:
