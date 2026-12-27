@@ -19,6 +19,7 @@ const STATE_DIM := Color("5c4300")  # routes, gridlines, disabled, dim borders
 const LABEL := Color("c08a2e")  # secondary text
 const BRIGHT := Color("ffdd57")  # money/motion: credits, ships, core dots, selection
 const ALERT := Color("ff4040")  # reserved: failures, jams — use sparingly
+const NEUTRAL := Color("8f8f8f")  # greybox exception only: hollow slot glyph + progress bar
 const LED_GREEN := Color("4de05a")  # hardware status LEDs only
 const STAR_DIM := Color("3a3222")
 const STAR_BRIGHT := Color("5a4a28")

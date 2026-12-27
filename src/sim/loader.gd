@@ -30,3 +30,10 @@ static func validate_world(data: Dictionary) -> void:
 	for r in data.get("routes", []):
 		if r.size() != 2:
 			push_error("Data: route must have exactly 2 stops: %s" % str(r))
+
+
+static func validate_ships(data: Dictionary) -> void:
+	for type_id in data:
+		for key in ["cost", "capacity", "speed"]:
+			if not data[type_id].has(key):
+				push_error("Data: ship type '%s' missing '%s'" % [type_id, key])

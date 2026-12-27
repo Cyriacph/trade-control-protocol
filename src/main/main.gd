@@ -1,8 +1,8 @@
 extends Node2D
 ## Wires the pure economy to its views. The only scene in the game.
-## Selection hub: map clicks and outliner clicks both route through
+## Selection hub: map clicks and sidebar clicks both route through
 ## _on_selection_changed, which refreshes the map highlight and the
-## system panel. The CRT toggle stays consistent between F1 and the
+## floating system popup. The CRT toggle stays consistent between F1 and the
 ## menu checkbox; menus never pause the sim (presence law).
 
 var economy: Economy
@@ -16,9 +16,11 @@ func _ready() -> void:
 	var resources: Dictionary = Data.load_json("res://data/resources.json")
 	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
 	var planet_types: Dictionary = Data.load_json("res://data/planet_types.json")
+	var ship_types: Dictionary = Data.load_json("res://data/ships.json")
 	Data.validate_world(world)
+	Data.validate_ships(ship_types)
 	economy = Economy.new()
-	economy.setup(world, resources, facilities, planet_types)
+	economy.setup(world, resources, facilities, planet_types, ship_types)
 	shell = UIShell.new()
 	shell.economy = economy
 	add_child(shell)

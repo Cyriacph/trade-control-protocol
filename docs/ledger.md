@@ -17,3 +17,4 @@ text before the player has hit it as a mechanic.
 | Routes become gates | edge contraction | late-game flavor |
 | The Client's contract traffic | unknown protocol, checksum failure | "region does not close" |
 | Facility placement on planet types (slots, modifiers) | comparative advantage, allocation under limited slots | never |
+| Construction consumes shipped resources | allocation, opportunity cost | when the player's first site stalls |

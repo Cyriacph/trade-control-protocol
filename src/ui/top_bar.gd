@@ -1,11 +1,13 @@
 class_name TopBar
 extends PanelContainer
-## Owned-only dashboard strip (greybox law, decisions #038): default
-## engine theme — no custom styleboxes, fonts, or colors. Structure and
-## metrics kept (60px full width, sized by the shell): MENU, CR value
-## with trailing rate, FLEET, FACILITIES, DELIVERED. Commodities are
-## never owned (design.md "The Corporate Ledger"), so they never appear
-## here. Reads the economy once per frame; never mutates it.
+## Macro graph strip (greybox law, decisions #038; layouts v4/v5,
+## #044/#045): default engine theme — no custom styleboxes, fonts, or
+## colors. Full-width 40px, sized by the shell: MENU, CR value with
+## trailing rate, FLEET (ships), SYSTEMS (graph nodes), and ROUTES
+## (graph edges). Facility detail belongs to the system popup, not the
+## macro view. DELIVERED remains in the ECONOMY submenu. Commodities
+## are never owned (design.md "The Corporate Ledger"), so they never
+## appear here. Reads the economy once per frame; never mutates it.
 
 signal menu_pressed
 
@@ -16,8 +18,8 @@ var economy: Economy
 var credits_label: Label
 var income_label: Label
 var fleet_label: Label
-var facilities_label: Label
-var delivered_label: Label
+var systems_label: Label
+var routes_label: Label
 var _samples: Array = []
 var _next_sample := 0.0
 
@@ -40,12 +42,12 @@ func _ready() -> void:
 	fleet_label = _label("")
 	fleet_label.tooltip_text = "FLEET. Ships owned. You own what moves."
 	row.add_child(fleet_label)
-	facilities_label = _label("")
-	facilities_label.tooltip_text = "FACILITIES. Built assets. You own what makes."
-	row.add_child(facilities_label)
-	delivered_label = _label("")
-	delivered_label.tooltip_text = "DELIVERED. Lifetime custody converted to credits."
-	row.add_child(delivered_label)
+	systems_label = _label("")
+	systems_label.tooltip_text = "SYSTEMS. Graph nodes under contract."
+	row.add_child(systems_label)
+	routes_label = _label("")
+	routes_label.tooltip_text = "ROUTES. Edges between systems. The network you own."
+	row.add_child(routes_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -67,24 +69,14 @@ func _process(_delta: float) -> void:
 		return
 	credits_label.text = "CR %s" % economy.credits.to_string_compact()
 	fleet_label.text = "FLEET %d" % economy.ships.size()
-	facilities_label.text = "FACILITIES %d" % _facility_count()
-	delivered_label.text = "DELIVERED %.1f" % economy.delivered
+	systems_label.text = "SYSTEMS %d" % economy.systems.size()
+	routes_label.text = "ROUTES %d" % economy.routes.size()
 	if economy.time >= _next_sample:
 		_next_sample = economy.time + SAMPLE_PERIOD
 		_samples.append({"t": economy.time, "cr": economy.credits.to_float()})
 		while _samples.size() > 2 and economy.time - float(_samples[0]["t"]) > WINDOW_SECONDS:
 			_samples.pop_front()
 		_update_income()
-
-
-func _facility_count() -> int:
-	## Owned assets: every facility on every planet, derived from
-	## economy state. Read-only.
-	var n := 0
-	for id in economy.systems:
-		for p in economy.systems[id].get("planets", []):
-			n += p.get("facilities", []).size()
-	return n
 
 
 func _update_income() -> void:

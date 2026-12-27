@@ -18,7 +18,10 @@ var _next_sample := 0.0
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(480.0, 200.0)
+	# Layout v3 (#043): the graph lives in the sidebar's ECONOMY tab
+	# (280px) — minimum 260x150, was 480x200 in the old bottom-right bay.
+	# Sampling unchanged (5 s / 120 samples).
+	custom_minimum_size = Vector2(260.0, 150.0)
 	tooltip_text = "CREDITS OVER TIME. 5 s samples, last 120 kept. Down steps are purchases."
 
 

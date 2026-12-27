@@ -10,6 +10,13 @@ static func _res_name(economy: Economy, res: String) -> String:
 	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
 
 
+static func num(v: float) -> String:
+	## Integral values print without decimals: CR 80, not CR 80.00.
+	if v == float(int(v)):
+		return "%d" % int(v)
+	return "%.1f" % v
+
+
 static func _type_name(economy: Economy, ptype: String) -> String:
 	var info: Dictionary = economy.planet_types.get(ptype, {})
 	return String(info.get("name", ptype)).to_upper()
@@ -73,6 +80,48 @@ static func facility(economy: Economy, fac_id: String, p: Dictionary) -> String:
 			mod_txt
 		]
 	)
+
+
+static func build_order(economy: Economy, fac_id: String) -> String:
+	## BUILD button tooltip: the fee AND the physical requirement.
+	var fd: Dictionary = economy.facilities.get(fac_id, {})
+	var parts := ["%s. Fee CR %s." % [fac_id.to_upper(), num(float(fd.get("cost", 0.0)))]]
+	var req: Dictionary = fd.get("build_requires", {})
+	for res in req:
+		parts.append(
+			"Site absorbs %s %s from depot." % [num(float(req[res])), _res_name(economy, String(res))]
+		)
+	return " ".join(parts)
+
+
+static func pending(
+	economy: Economy, fac_id: String, pend: Dictionary, stock_empty: bool
+) -> String:
+	## Pending slot tooltip: live absorption state of a construction site.
+	var res := String(pend.get("resource", ""))
+	var required := maxf(float(pend.get("required", 1.0)), 0.000001)
+	var pct := int(100.0 * float(pend.get("absorbed", 0.0)) / required)
+	var txt := "%s. Site absorbs %s from depot. %d%% absorbed." % [
+		fac_id.to_upper(), _res_name(economy, res), pct
+	]
+	if stock_empty:
+		txt += " Depot empty. Site stalled."
+	return txt
+
+
+static func ship_type(economy: Economy, type_id: String) -> String:
+	var sd: Dictionary = economy.ship_types.get(type_id, {})
+	return "%s. CR %s. Hauls %s units." % [
+		type_id.to_upper(),
+		num(float(sd.get("cost", 0.0))),
+		num(float(sd.get("capacity", 0.0))),
+	]
+
+
+static func route(economy: Economy, from_id: String, to_id: String, count: int) -> String:
+	var a := String(economy.systems.get(from_id, {}).get("name", from_id)).to_upper()
+	var b := String(economy.systems.get(to_id, {}).get("name", to_id)).to_upper()
+	return "%s <-> %s. %d ships assigned." % [a, b, count]
 
 
 static func ship(economy: Economy, s: Dictionary) -> String:

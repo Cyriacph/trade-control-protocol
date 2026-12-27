@@ -54,8 +54,11 @@ HUD and map, CRT overlay on F1.
 
 ## Roadmap
 
+Done: facility construction projects (sites absorb depot stock, credits are
+the order fee) and buy-ship (shuttles purchasable per route from
+data/ships.json).
+
 - Dock queues
-- Buy-ship
 - Third system + route drawing
 
 ## Definition of done

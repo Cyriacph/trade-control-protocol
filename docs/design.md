@@ -60,14 +60,33 @@ owned things only.
 
 Law: "You own what moves and what makes; you never own what is made."
 
-Building conditions: credits + free slot + planet type.
+Building conditions: credits (order fee) + free slot + depot stock of the
+build resource.
+
+## Projects
+
+Construction is an order, not an install. The order fee is paid in credits;
+the site then absorbs build resources (build_requires, at build_rate
+units/s — data/facilities.json) from the system depot until the facility
+completes. Credits are the fee; the depot pays the physical cost. A site
+whose depot runs dry stalls: progress freezes, no error is raised, the
+progress bar turns ALERT red. Every unit of ore a site absorbs is a unit a
+ship could have sold instead — the sell-or-build tension is the core loop.
+Ore is the v1 construction commodity; proper construction commodities
+(alloy etc.) arrive with the refinery era.
 
 ## Demo scope (current milestone)
 Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
 on their planets, ships hauling both directions, credits accruing. Ultraviolet-void
-map with CRT overlay, plus a paradox-style UI shell built in code: top bar
-(credits, income estimate, fleet, delivered), outliner (systems, fleet), system
-panel (demand, planets, slots, build buttons), economy tabs (resources table,
-credits graph), and a MENU popup (CRT, fullscreen, quit). Facility building is
-live: spend credits on planet slots, output scales with planet-type modifiers.
-Next: dock queues.
+map with CRT overlay, plus a greybox UI shell built in code (layout v4,
+Stellaris structure, decisions #044/#045): full-width 40px macro graph bar
+(MENU, credits + income estimate, fleet ships, systems, routes), a left menu rail with flyout
+submenus (SYSTEMS / FLEET / ECONOMY — systems list, fleet management, resources
+table + credits graph + delivered), and a disabled NEW ROUTE placeholder until
+route drawing exists. Clicking a system opens a closable floating management
+popup (depot stock, production, demand, planets, facility usage, slots, build
+buttons). Temporary menus overlay the map; a persistent issue log remains
+bottom-right (UI-detected events: purchases, orders, construction completion,
+stalls, declined orders), and a MENU popup holds CRT, fullscreen, and quit.
+Facility building is live: spend credits on planet slots, output scales with
+planet-type modifiers. Next: dock queues and functional route drawing.

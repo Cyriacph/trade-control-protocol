@@ -1,13 +1,15 @@
 class_name UIShell
 extends CanvasLayer
-## Interface shell (greybox law, decisions #038): default engine theme
-## everywhere — no custom styleboxes, fonts, colors, or custom tooltips
-## (native tooltips carry the deadpan voice). Structure, metrics, and
-## wiring kept: layer 120 above the CRT overlay (100); top bar 60px full
-## width; outliner 280px; system panel 380px — now instantiated from the
-## system_panel.tscn scene component; economy panel 48% width x 270px.
-## Explicit rects re-fit on resize (#021); the map center is derived
-## from these metrics (#037). The sim never pauses for any of this.
+## Interface shell (greybox law, decisions #038; layout v4, #044):
+## default engine theme everywhere — no custom styleboxes, fonts,
+## colors, or custom tooltips (native tooltips carry the deadpan voice).
+## Stellaris-style structure: full-width 40px resource bar; left menu
+## rail with submenu flyouts; floating, closable system management popup
+## on selection; persistent issue log 380x160 bottom-right. Temporary
+## menus overlay the map instead of reserving map space. Layer 120 above
+## the CRT overlay (100). Explicit rects re-fit on resize (#021); the map
+## center is derived from the permanent shell metrics (#037). The sim
+## never pauses for any of this.
 
 signal system_selected(system_id: String)
 signal crt_toggled(on: bool)
@@ -16,23 +18,25 @@ signal quit_pressed
 signal menu_opened
 signal layout_refit
 
-const TOP_BAR_H := 60.0
-const OUTLINER_W := 280.0
+const TOP_BAR_H := 40.0
+const SIDEBAR_X := 8.0
+const SIDEBAR_Y := 48.0
 const SYSTEM_PANEL_W := 380.0
-const TABS_H := 270.0
-const TABS_W_RATIO := 0.48
-const EDGE := 10.0
+const SYSTEM_PANEL_Y := 72.0
+const RIGHT_X_MARGIN := 388.0  # right column x = viewport width - 388
+const ISSUE_LOG_W := 380.0
+const ISSUE_LOG_H := 160.0
+const EDGE := 8.0
 const GAP := 8.0
-const TOP_Y := 68.0  # top bar 60 + gap 8
 
 const SYSTEM_PANEL_SCENE_PATH := "res://src/ui/components/system_panel.tscn"
 
 var economy: Economy
 var root: Control
 var top_bar: TopBar
-var outliner: Outliner
+var sidebar: Sidebar
 var system_panel: SystemPanel
-var economy_tabs: EconomyTabs
+var issue_log: IssueLog
 var menu: MenuPopup
 var _panel_scene: PackedScene
 
@@ -60,20 +64,22 @@ func _build() -> void:
 	top_bar.economy = economy
 	root.add_child(top_bar)
 	top_bar.menu_pressed.connect(_on_menu_pressed)
-	outliner = Outliner.new()
-	outliner.economy = economy
-	root.add_child(outliner)
-	outliner.system_selected.connect(func(id: String) -> void: system_selected.emit(id))
-	# Scene component pilot (#038): the system panel comes from its
+	sidebar = Sidebar.new()
+	sidebar.economy = economy
+	root.add_child(sidebar)
+	sidebar.system_selected.connect(func(id: String) -> void: system_selected.emit(id))
+	sidebar.ship_buy_requested.connect(_on_ship_buy_requested)
+	# Scene component pilot (#038): the system popup comes from its
 	# .tscn (produced by components/generate_components.gd), not from
 	# code-built nodes.
 	system_panel = _load_panel_scene().instantiate() as SystemPanel
 	system_panel.economy = economy
 	root.add_child(system_panel)
 	system_panel.build_requested.connect(_on_build_requested)
-	economy_tabs = EconomyTabs.new()
-	economy_tabs.economy = economy
-	root.add_child(economy_tabs)
+	system_panel.close_requested.connect(_on_system_close)
+	issue_log = IssueLog.new()
+	issue_log.economy = economy
+	root.add_child(issue_log)
 	menu = MenuPopup.new()
 	root.add_child(menu)
 	menu.crt_toggled.connect(func(on: bool) -> void: crt_toggled.emit(on))
@@ -90,42 +96,65 @@ func _load_panel_scene() -> PackedScene:
 
 
 func _on_build_requested(planet_id: String, facility_name: String) -> void:
-	## Components emit upward; the shell wires to the economy's existing
-	## build API (decisions #038). The UI never mutates economy state.
+	## Components emit upward; the shell wires to the economy's project
+	## API (decisions #040): credits are the order fee, the site absorbs
+	## depot stock over time. The UI never mutates economy state. An
+	## unaffordable attempt leaves no state trace, so the issue log is
+	## told here, at the moment of the attempt.
 	if system_panel.system_id == "":
 		return
-	if economy.build_facility(system_panel.system_id, planet_id, facility_name):
+	var fd: Dictionary = economy.facilities.get(facility_name, {})
+	var cost := BigNum.from(float(fd.get("cost", 0.0)))
+	if not economy.can_afford(cost):
+		issue_log.log_insufficient_credits("BUILD ORDER DECLINED. INSUFFICIENT CREDITS.")
+	if economy.start_project(system_panel.system_id, planet_id, facility_name):
 		system_panel.refresh()
+		_layout()
+
+
+func _on_ship_buy_requested(from_id: String, to_id: String) -> void:
+	## ADD SHIP rows emit upward; the shell wires to the economy. The
+	## sidebar re-reads fleet state on its own frame tick. Unaffordable
+	## attempts are reported to the issue log at the moment of attempt.
+	var type_id := economy.default_ship_type()
+	var sd: Dictionary = economy.ship_types.get(type_id, {})
+	var cost := BigNum.from(float(sd.get("cost", 0.0)))
+	if type_id != "" and not economy.can_afford(cost):
+		issue_log.log_insufficient_credits("SHIP ORDER DECLINED. INSUFFICIENT CREDITS.")
+	economy.buy_ship(from_id, to_id)
 
 
 func _layout() -> void:
 	var vp := root.size
 	top_bar.position = Vector2.ZERO
 	top_bar.size = Vector2(vp.x, TOP_BAR_H)
-	outliner.position = Vector2(EDGE, TOP_Y)
-	outliner.size = Vector2(OUTLINER_W, maxf(120.0, vp.y - TOP_Y - EDGE))
-	var tabs_w := roundf(vp.x * TABS_W_RATIO)
-	economy_tabs.size = Vector2(tabs_w, TABS_H)
-	economy_tabs.position = Vector2(vp.x - EDGE - tabs_w, vp.y - EDGE - TABS_H)
-	system_panel.position = Vector2(vp.x - EDGE - SYSTEM_PANEL_W, TOP_Y)
-	system_panel.size = Vector2(SYSTEM_PANEL_W, maxf(120.0, vp.y - EDGE - TABS_H - GAP - TOP_Y))
+	# Permanent menu rail plus optional submenu flyout. The flyout
+	# overlays the map; it does not move the map center.
+	sidebar.position = Vector2(SIDEBAR_X, SIDEBAR_Y)
+	sidebar.size = Vector2(sidebar.preferred_width(), maxf(120.0, vp.y - SIDEBAR_Y - EDGE))
+	sidebar.fit_layout()
+	# Floating system management popup, capped above the persistent log.
+	system_panel.position = Vector2(vp.x - RIGHT_X_MARGIN, SYSTEM_PANEL_Y)
+	var panel_cap := vp.y - EDGE - ISSUE_LOG_H - GAP - SYSTEM_PANEL_Y
+	var panel_h := system_panel.get_combined_minimum_size().y + system_panel.content_height()
+	system_panel.size = Vector2(SYSTEM_PANEL_W, clampf(panel_h, 120.0, maxf(panel_cap, 120.0)))
+	issue_log.position = Vector2(vp.x - RIGHT_X_MARGIN, vp.y - EDGE - ISSUE_LOG_H)
+	issue_log.size = Vector2(ISSUE_LOG_W, ISSUE_LOG_H)
 	menu.position = Vector2(EDGE, TOP_BAR_H + 4.0)
 	menu.size = Vector2(340.0, 230.0)
 	layout_refit.emit()
 
 
 func map_center() -> Vector2:
-	## Center of the free horizontal band between the outliner and the
-	## system panel — derived from this shell's own layout metrics, never
-	## a hardcoded vector, so panel-width changes move the map automatically.
-	## The constrained case (panel visible) is used whether or not the
-	## panel is shown, so the map never jumps on selection. Vertical:
-	## viewport center. main.gd assigns this to MapRenderer.position —
-	## the map is a component defined by its center.
+	## Center of the map's permanent free area. Only the top bar and
+	## menu rail constrain it: submenu flyouts and the system popup are
+	## temporary overlays, so opening them never moves the map. main.gd
+	## assigns this to MapRenderer.position — the map is a component
+	## defined by its center.
 	var vp := root.size
-	var left := EDGE + OUTLINER_W + GAP
-	var right := vp.x - EDGE - SYSTEM_PANEL_W - GAP
-	return Vector2((left + right) * 0.5, vp.y * 0.5)
+	var left := SIDEBAR_X + Sidebar.RAIL_W + GAP
+	var right := vp.x - EDGE
+	return Vector2((left + right) * 0.5, (TOP_BAR_H + vp.y) * 0.5)
 
 
 func _on_menu_pressed() -> void:
@@ -134,9 +163,17 @@ func _on_menu_pressed() -> void:
 		menu_opened.emit()
 
 
+func _on_system_close() -> void:
+	## Close is a selection action: hide locally, then route the empty
+	## selection through main.gd so the map highlight clears as well.
+	show_system("")
+	system_selected.emit("")
+
+
 func show_system(id: String) -> void:
-	outliner.set_selected(id)
+	sidebar.set_selected(id)
 	system_panel.show_system(id)
+	_layout()
 
 
 func set_crt_state(on: bool) -> void:
