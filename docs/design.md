@@ -80,10 +80,10 @@ Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
 on their planets, ships hauling both directions, credits accruing. Ultraviolet-void
 map with CRT overlay, plus a greybox UI shell built in code (layout v4,
 Stellaris structure, decisions #044/#045): full-width 40px macro graph bar
-(MENU, credits + income estimate, fleet ships, systems, routes), a left menu rail with flyout
-submenus (SYSTEMS / FLEET / ECONOMY — systems list, fleet management, resources
-table + credits graph + delivered), and a disabled NEW ROUTE placeholder until
-route drawing exists. Clicking a system opens a closable floating management
+(MENU, credits + income estimate, fleet ships, systems, routes), a left menu rail
+with flyout submenus (SYSTEMS / FLEET / ECONOMY — systems list, fleet management,
+credits graph + delivered; commodity detail stays in system popups), and a disabled
+NEW ROUTE placeholder until route drawing exists. Clicking a system opens a closable floating management
 popup (depot stock, production, demand, planets, facility usage, slots, build
 buttons). Temporary menus overlay the map; a persistent issue log remains
 bottom-right (UI-detected events: purchases, orders, construction completion,

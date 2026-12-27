@@ -1,13 +1,14 @@
 class_name Sidebar
 extends Control
-## Left menu rail and submenu flyout (layout v4, decisions #044):
+## Left menu rail and submenu flyout (layout v4, decisions #044/#046):
 ## Stellaris-style structure under the greybox law. The rail holds the
 ## submenu buttons, including a disabled NEW ROUTE placeholder because
-## the economy has no route-creation API. The flyout reuses the existing
-## SYSTEMS, FLEET, and ECONOMY content. Default engine theme only; the
-## shell owns position and height, while this control fits its own width
-## and flyout height. Reads the economy; selection and purchases are
-## emitted upward, never applied here.
+## the economy has no route-creation API. SYSTEMS and FLEET show macro
+## graph content; ECONOMY shows credit metrics only. Commodity stock and
+## production stay in the selected system popup, not in macro ownership
+## views. Default engine theme only; the shell owns position and height,
+## while this control fits its own width and flyout height. Reads the
+## economy; selection and purchases are emitted upward, never applied here.
 
 signal system_selected(system_id: String)
 signal ship_buy_requested(from_id: String, to_id: String)
@@ -15,7 +16,6 @@ signal ship_buy_requested(from_id: String, to_id: String)
 const RAIL_W := 112.0
 const FLYOUT_W := 280.0
 const ROW_H := 30.0
-const TABLE_ROW_H := 28.0
 const MAX_VIEWPORT_RATIO := 0.55
 const GAP := 8.0
 const TAB_NAMES := ["SYSTEMS", "FLEET", "ECONOMY"]
@@ -33,9 +33,6 @@ var _route_rows: Dictionary = {}
 var _systems_box: VBoxContainer
 var _fleet_box: VBoxContainer
 var _economy_box: VBoxContainer
-var _grid: GridContainer
-var _table_rows: Array = []
-var _built_key := ""
 
 
 class SystemRow:
@@ -140,7 +137,9 @@ func _build_rail() -> void:
 	rail.add_child(col)
 	_add_rail_button("SYSTEMS", "SYSTEMS. Select a system to open its management popup.", 0)
 	_add_rail_button("FLEET", "FLEET. Routes, ships, and additional hulls.", 1)
-	_add_rail_button("ECONOMY", "ECONOMY. Depot custody, credits history, and deliveries.", 2)
+	_add_rail_button(
+		"ECONOMY", "ECONOMY. Credits history and deliveries. Local stock lives in system popups.", 2
+	)
 	var route_button := Button.new()
 	route_button.name = "NewRouteButton"
 	route_button.text = "NEW ROUTE"
@@ -214,6 +213,8 @@ func _build_fleet_tab() -> void:
 
 
 func _build_economy_tab() -> void:
+	## Macro ownership view: credit metrics only. Commodity stock,
+	## production, and demand are local details in the system popup.
 	var scroll := ScrollContainer.new()
 	scroll.name = "ECONOMY"
 	_tabs.add_child(scroll)
@@ -224,19 +225,11 @@ func _build_economy_tab() -> void:
 	delivered_label = Label.new()
 	delivered_label.tooltip_text = "DELIVERED. Lifetime custody converted to credits."
 	_economy_box.add_child(delivered_label)
-	_grid = GridContainer.new()
-	_grid.columns = 5
-	_grid.add_theme_constant_override("h_separation", 14)
-	_grid.add_theme_constant_override("v_separation", 0)
-	_economy_box.add_child(_grid)
 	graph = CreditsGraph.new()
 	graph.economy = economy
-	# No horizontal fill: the resources grid forces the shared scroll
-	# content wider than the flyout, and a filling graph would stretch
-	# with it. At minimum width the graph stays fully visible.
+	# Keep the graph at its 260px minimum, left-aligned in the flyout.
 	graph.size_flags_horizontal = 0
 	_economy_box.add_child(graph)
-	_rebuild_table_if_needed()
 
 
 func _on_rail_button(tab_index: int) -> void:
@@ -310,8 +303,6 @@ func _process(_delta: float) -> void:
 	for key in _route_rows:
 		var row: RouteRow = _route_rows[key]
 		row.update_row(economy, int(groups[key]["count"]))
-	_rebuild_table_if_needed()
-	_update_table_values()
 	delivered_label.text = "DELIVERED %.1f" % economy.delivered
 	fit_layout()
 
@@ -365,91 +356,3 @@ func _rebuild_fleet(groups: Dictionary) -> void:
 
 func _on_add_ship(from_id: String, to_id: String) -> void:
 	ship_buy_requested.emit(from_id, to_id)
-
-
-static func _cell(text: String, stop: bool = false) -> Label:
-	## Default-theme table cell; 28px row metric kept as layout.
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size.y = TABLE_ROW_H
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if stop:
-		l.mouse_filter = Control.MOUSE_FILTER_STOP
-	return l
-
-
-func _rows_key() -> String:
-	var parts := []
-	for id in economy.systems:
-		var s: Dictionary = economy.systems[id]
-		for res in s["stock"]:
-			parts.append("%s/%s" % [id, res])
-	return ",".join(parts)
-
-
-func _rebuild_table_if_needed() -> void:
-	var key := _rows_key()
-	if key == _built_key:
-		return
-	_built_key = key
-	for c in _grid.get_children():
-		_grid.remove_child(c)
-		c.queue_free()
-	_table_rows.clear()
-	for h in ["SYSTEM", "RESOURCE", "STOCK", "+PROD", "-DEMAND"]:
-		_grid.add_child(_cell(h))
-	for id in economy.systems:
-		var s: Dictionary = economy.systems[id]
-		for res in s["stock"]:
-			var res_id := String(res)
-			_grid.add_child(_cell(String(s.get("name", id)).to_upper()))
-			var nm := _cell(_res_name(res_id), true)
-			nm.tooltip_text = Tooltips.resource(economy, res_id)
-			_grid.add_child(nm)
-			var stock_label := _cell("", true)
-			var prod_label := _cell("")
-			var dem_label := _cell("")
-			_grid.add_child(stock_label)
-			_grid.add_child(prod_label)
-			_grid.add_child(dem_label)
-			(
-				_table_rows
-				. append(
-					{
-						"system_id": String(id),
-						"res": res_id,
-						"stock": stock_label,
-						"prod": prod_label,
-						"dem": dem_label,
-					}
-				)
-			)
-
-
-func _res_name(res: String) -> String:
-	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
-
-
-func _update_table_values() -> void:
-	for row in _table_rows:
-		if not economy.systems.has(row["system_id"]):
-			continue
-		var s: Dictionary = economy.systems[row["system_id"]]
-		var res: String = row["res"]
-		var stock: Label = row["stock"]
-		var prod: Label = row["prod"]
-		var dem: Label = row["dem"]
-		if not s["stock"].has(res):
-			continue
-		stock.text = "%.1f" % float(s["stock"][res])
-		var pr := float(s["produces"].get(res, 0.0))
-		var dr := float(s.get("demand", {}).get(res, 0.0))
-		if pr > 0.0:
-			prod.text = "+%.1f" % pr
-		else:
-			prod.text = "-"
-		if dr > 0.0:
-			dem.text = "-%.1f" % dr
-		else:
-			dem.text = "-"
-		stock.tooltip_text = Tooltips.resource(economy, res)
