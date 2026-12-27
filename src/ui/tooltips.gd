@@ -27,23 +27,23 @@ static func resource(economy: Economy, res: String) -> String:
 	for fac_id in economy.facilities:
 		if String(economy.facilities[fac_id].get("produces", "")) == res:
 			makers.append(String(fac_id).to_upper())
-	var buyers := []
-	for id in economy.systems:
-		if economy.systems[id].get("demand", {}).has(res):
-			buyers.append(String(economy.systems[id].get("name", id)).to_upper())
+	var destinations := {}
+	for contract in economy.open_contracts + economy.active_contracts:
+		if String(contract["resource"]) != res:
+			continue
+		var system_id := String(contract["system_id"])
+		destinations[system_id] = (
+			String(economy.systems.get(system_id, {}).get("name", system_id)).to_upper()
+		)
+	var buyers := destinations.values()
 	var by := "NOTHING DISCLOSED" if makers.is_empty() else ", ".join(makers)
-	var who := "NO ONE. YET." if buyers.is_empty() else ", ".join(buyers)
-	return "%s. Extracted by %s. Consumed by %s." % [_res_name(economy, res), by, who]
+	var who := "NO OPEN CONTRACTS" if buyers.is_empty() else ", ".join(buyers)
+	return "%s. Extracted by %s. Contract destinations: %s." % [_res_name(economy, res), by, who]
 
 
-static func system(economy: Economy, s: Dictionary) -> String:
+static func system(_economy: Economy, s: Dictionary) -> String:
 	var parts := ["%s." % String(s.get("name", "")).to_upper()]
-	var dem: Dictionary = s.get("demand", {})
-	if dem.is_empty():
-		parts.append("No demand. A pure source.")
-	else:
-		for res in dem:
-			parts.append("Demand %s %.1f/s." % [_res_name(economy, String(res)), float(dem[res])])
+	parts.append("Depot cap %s per resource." % num(float(s.get("depot_cap", 0.0))))
 	parts.append("Planets %d." % s.get("planets", []).size())
 	return " ".join(parts)
 
@@ -70,6 +70,16 @@ static func facility(economy: Economy, fac_id: String, p: Dictionary) -> String:
 	var mod_txt := "no modifier on %s" % _type_name(economy, ptype)
 	if mods.has(fac_id):
 		mod_txt = "x%.1f on %s" % [float(mods[fac_id]), _type_name(economy, ptype)]
+	if fd.has("credit_rate"):
+		return (
+			"%s. Cost CR %s. Generation %s CR/s (%s)."
+			% [
+				String(fac_id).to_upper(),
+				cost,
+				num(float(fd["credit_rate"])),
+				mod_txt,
+			]
+		)
 	return (
 		"%s. Cost CR %s. Output %.1f %s/s (%s)."
 		% [
@@ -89,7 +99,10 @@ static func build_order(economy: Economy, fac_id: String) -> String:
 	var req: Dictionary = fd.get("build_requires", {})
 	for res in req:
 		parts.append(
-			"Site absorbs %s %s from depot." % [num(float(req[res])), _res_name(economy, String(res))]
+			(
+				"Site absorbs %s %s from depot."
+				% [num(float(req[res])), _res_name(economy, String(res))]
+			)
 		)
 	return " ".join(parts)
 
@@ -101,9 +114,10 @@ static func pending(
 	var res := String(pend.get("resource", ""))
 	var required := maxf(float(pend.get("required", 1.0)), 0.000001)
 	var pct := int(100.0 * float(pend.get("absorbed", 0.0)) / required)
-	var txt := "%s. Site absorbs %s from depot. %d%% absorbed." % [
-		fac_id.to_upper(), _res_name(economy, res), pct
-	]
+	var txt := (
+		"%s. Site absorbs %s from depot. %d%% absorbed."
+		% [fac_id.to_upper(), _res_name(economy, res), pct]
+	)
 	if stock_empty:
 		txt += " Depot empty. Site stalled."
 	return txt
@@ -111,11 +125,14 @@ static func pending(
 
 static func ship_type(economy: Economy, type_id: String) -> String:
 	var sd: Dictionary = economy.ship_types.get(type_id, {})
-	return "%s. CR %s. Hauls %s units." % [
-		type_id.to_upper(),
-		num(float(sd.get("cost", 0.0))),
-		num(float(sd.get("capacity", 0.0))),
-	]
+	return (
+		"%s. CR %s. Hauls %s units."
+		% [
+			type_id.to_upper(),
+			num(float(sd.get("cost", 0.0))),
+			num(float(sd.get("capacity", 0.0))),
+		]
+	)
 
 
 static func route(economy: Economy, from_id: String, to_id: String, count: int) -> String:

@@ -1,4 +1,5 @@
 {
 	"mine": { "produces": "ore", "base": 0.4, "cost": 80.0, "build_requires": { "ore": 10.0 }, "build_rate": 0.25 },
-	"farm": { "produces": "food", "base": 0.5, "cost": 80.0, "build_requires": { "ore": 10.0 }, "build_rate": 0.25 }
+	"farm": { "produces": "food", "base": 0.5, "cost": 80.0, "build_requires": { "ore": 10.0 }, "build_rate": 0.25 },
+	"solar_farm": { "cost": 120.0, "credit_rate": 0.5, "build_requires": { "ore": 10.0 }, "build_rate": 0.25 }
 }

@@ -31,17 +31,40 @@ func _gen_system_panel() -> bool:
 	var root := PanelContainer.new()
 	root.name = "SystemPanel"
 	root.set_script(load(SYSTEM_PANEL_SCRIPT) as Script)
+	var layout := VBoxContainer.new()
+	layout.name = "Layout"
+	root.add_child(layout)
+	layout.owner = root
+	var header := HBoxContainer.new()
+	header.name = "Header"
+	header.unique_name_in_owner = true
+	layout.add_child(header)
+	header.owner = root
+	var tabs := TabContainer.new()
+	tabs.name = "Tabs"
+	tabs.unique_name_in_owner = true
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(tabs)
+	tabs.owner = root
+	_add_panel_tab(tabs, root, "STOCK", "StockContent")
+	_add_panel_tab(tabs, root, "PRODUCTION", "ProductionContent")
+	_add_panel_tab(tabs, root, "PROJECTS", "ProjectsContent")
+	tabs.current_tab = 1  # PRODUCTION is the default tab.
+	return _save(root, SYSTEM_PANEL_SCENE)
+
+
+func _add_panel_tab(tabs: TabContainer, root: Node, tab_name: String, content_name: String) -> void:
 	var scroll := ScrollContainer.new()
-	scroll.name = "Scroll"
+	scroll.name = tab_name
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(scroll)
+	tabs.add_child(scroll)
 	scroll.owner = root
 	var content := VBoxContainer.new()
-	content.name = "Content"
+	content.name = content_name
 	content.unique_name_in_owner = true
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
 	content.owner = root
-	return _save(root, SYSTEM_PANEL_SCENE)
 
 
 func _save(root: Node, path: String) -> bool:

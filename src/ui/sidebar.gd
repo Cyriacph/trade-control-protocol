@@ -12,13 +12,14 @@ extends Control
 
 signal system_selected(system_id: String)
 signal ship_buy_requested(from_id: String, to_id: String)
+signal contract_accept_requested(contract_id: String)
 
 const RAIL_W := 112.0
 const FLYOUT_W := 280.0
 const ROW_H := 30.0
 const MAX_VIEWPORT_RATIO := 0.55
 const GAP := 8.0
-const TAB_NAMES := ["SYSTEMS", "FLEET", "ECONOMY"]
+const TAB_NAMES := ["SYSTEMS", "FLEET", "ECONOMY", "CONTRACTS"]
 
 var economy: Economy
 var graph: CreditsGraph
@@ -33,6 +34,8 @@ var _route_rows: Dictionary = {}
 var _systems_box: VBoxContainer
 var _fleet_box: VBoxContainer
 var _economy_box: VBoxContainer
+var _contracts_box: VBoxContainer
+var _contracts_key := "unset"
 
 
 class SystemRow:
@@ -122,6 +125,7 @@ func _ready() -> void:
 	_build_systems_tab()
 	_build_fleet_tab()
 	_build_economy_tab()
+	_build_contracts_tab()
 	_tabs.tab_changed.connect(_on_tab_changed)
 	_tabs.set_current_tab(0)
 	flyout.visible = false
@@ -140,6 +144,7 @@ func _build_rail() -> void:
 	_add_rail_button(
 		"ECONOMY", "ECONOMY. Credits history and deliveries. Local stock lives in system popups.", 2
 	)
+	_add_rail_button("CONTRACTS", "CONTRACTS. The Client's paperwork. Delivery optional.", 3)
 	var route_button := Button.new()
 	route_button.name = "NewRouteButton"
 	route_button.text = "NEW ROUTE"
@@ -213,8 +218,8 @@ func _build_fleet_tab() -> void:
 
 
 func _build_economy_tab() -> void:
-	## Macro ownership view: credit metrics only. Commodity stock,
-	## production, and demand are local details in the system popup.
+	## Macro ownership view: credit metrics only. Commodity stock and
+	## production are local details in the system popup.
 	var scroll := ScrollContainer.new()
 	scroll.name = "ECONOMY"
 	_tabs.add_child(scroll)
@@ -223,13 +228,135 @@ func _build_economy_tab() -> void:
 	_economy_box.add_theme_constant_override("separation", 6)
 	scroll.add_child(_economy_box)
 	delivered_label = Label.new()
-	delivered_label.tooltip_text = "DELIVERED. Lifetime custody converted to credits."
+	delivered_label.tooltip_text = "DELIVERED. Lifetime units unloaded at destination systems."
 	_economy_box.add_child(delivered_label)
 	graph = CreditsGraph.new()
 	graph.economy = economy
 	# Keep the graph at its 260px minimum, left-aligned in the flyout.
 	graph.size_flags_horizontal = 0
 	_economy_box.add_child(graph)
+
+
+func _build_contracts_tab() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.name = "CONTRACTS"
+	_tabs.add_child(scroll)
+	_contracts_box = VBoxContainer.new()
+	_contracts_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_contracts_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_contracts_box)
+	_rebuild_contracts_if_needed()
+
+
+func _rebuild_contracts_if_needed() -> void:
+	var key := _contracts_state_key()
+	if key == _contracts_key:
+		return
+	_contracts_key = key
+	for child in _contracts_box.get_children():
+		_contracts_box.remove_child(child)
+		child.queue_free()
+	_contracts_box.add_child(_contract_label("OPEN CONTRACTS"))
+	if economy.open_contracts.is_empty():
+		_contracts_box.add_child(_contract_label("NO OPEN OFFERS. THE CLIENT IS REVISING."))
+	for contract in economy.open_contracts:
+		_add_open_contract(contract)
+	_contracts_box.add_child(_contract_label("ACTIVE CONTRACTS"))
+	if economy.active_contracts.is_empty():
+		_contracts_box.add_child(_contract_label("NO ACTIVE CONTRACT. NO OBLIGATION. YET."))
+	for contract in economy.active_contracts:
+		_add_active_contract(contract)
+
+
+func _contracts_state_key() -> String:
+	var parts: Array = []
+	for contract in economy.open_contracts:
+		parts.append("open:%s" % String(contract["id"]))
+	for contract in economy.active_contracts:
+		parts.append("active:%s:%s" % [String(contract["id"]), str(float(contract["remaining"]))])
+	return ",".join(parts)
+
+
+func _add_open_contract(contract: Dictionary) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	_contracts_box.add_child(box)
+	box.add_child(_contract_label(_open_contract_text(contract)))
+	var accept := Button.new()
+	accept.text = "ACCEPT"
+	var max_active := int(economy.contract_rules.get("max_active", 0))
+	accept.disabled = economy.active_contracts.size() >= max_active
+	accept.tooltip_text = (
+		"ACTIVE SLOT OCCUPIED. THE CLIENT HAS ENOUGH PAPERWORK."
+		if accept.disabled
+		else "ACCEPT. Delivery becomes obligation."
+	)
+	accept.pressed.connect(_on_accept_contract.bind(String(contract["id"])))
+	box.add_child(accept)
+
+
+func _add_active_contract(contract: Dictionary) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	_contracts_box.add_child(box)
+	box.add_child(_contract_label(_active_contract_text(contract)))
+	var total := float(contract["units"])
+	var remaining := maxf(float(contract["remaining"]), 0.0)
+	var bar := ProgressBar.new()
+	bar.max_value = total
+	bar.value = clampf(total - remaining, 0.0, total)
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 12.0
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.tooltip_text = "CONTRACT PROGRESS. Paperwork advances only on delivery."
+	box.add_child(bar)
+
+
+func _open_contract_text(contract: Dictionary) -> String:
+	var reward: BigNum = contract["reward"]
+	return (
+		"%s %s WANTED AT %s. %s CR ON COMPLETION. THE CLIENT THANKS YOU IN ADVANCE."
+		% [
+			_contract_resource(contract),
+			Tooltips.num(float(contract["units"])),
+			_contract_destination(contract),
+			Tooltips.num(reward.to_float()),
+		]
+	)
+
+
+func _active_contract_text(contract: Dictionary) -> String:
+	return (
+		"%s AT %s. REMAINING %s / %s UNITS. THE CLIENT IS WATCHING."
+		% [
+			_contract_resource(contract),
+			_contract_destination(contract),
+			Tooltips.num(maxf(float(contract["remaining"]), 0.0)),
+			Tooltips.num(float(contract["units"])),
+		]
+	)
+
+
+func _contract_resource(contract: Dictionary) -> String:
+	var res := String(contract["resource"])
+	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
+
+
+func _contract_destination(contract: Dictionary) -> String:
+	var system_id := String(contract["system_id"])
+	return String(economy.systems.get(system_id, {}).get("name", system_id)).to_upper()
+
+
+func _contract_label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+
+func _on_accept_contract(contract_id: String) -> void:
+	contract_accept_requested.emit(contract_id)
 
 
 func _on_rail_button(tab_index: int) -> void:
@@ -304,6 +431,7 @@ func _process(_delta: float) -> void:
 		var row: RouteRow = _route_rows[key]
 		row.update_row(economy, int(groups[key]["count"]))
 	delivered_label.text = "DELIVERED %.1f" % economy.delivered
+	_rebuild_contracts_if_needed()
 	fit_layout()
 
 

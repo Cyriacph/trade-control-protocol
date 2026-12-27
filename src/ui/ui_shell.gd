@@ -66,6 +66,7 @@ func _build() -> void:
 	root.add_child(sidebar)
 	sidebar.system_selected.connect(func(id: String) -> void: system_selected.emit(id))
 	sidebar.ship_buy_requested.connect(_on_ship_buy_requested)
+	sidebar.contract_accept_requested.connect(_on_contract_accept_requested)
 	# Scene component pilot (#038): the system popup comes from its
 	# .tscn (produced by components/generate_components.gd), not from
 	# code-built nodes.
@@ -74,6 +75,7 @@ func _build() -> void:
 	root.add_child(system_panel)
 	system_panel.build_requested.connect(_on_build_requested)
 	system_panel.close_requested.connect(_on_system_close)
+	system_panel.layout_changed.connect(_layout)
 	menu = MenuPopup.new()
 	root.add_child(menu)
 	menu.crt_toggled.connect(func(on: bool) -> void: crt_toggled.emit(on))
@@ -106,6 +108,11 @@ func _on_ship_buy_requested(from_id: String, to_id: String) -> void:
 	## sidebar re-reads fleet state on its own frame tick. Rejected
 	## orders leave the UI unchanged for now.
 	economy.buy_ship(from_id, to_id)
+
+
+func _on_contract_accept_requested(contract_id: String) -> void:
+	## Contract buttons emit upward; only the economy changes contract state.
+	economy.accept_contract(contract_id)
 
 
 func _layout() -> void:

@@ -1,10 +1,11 @@
 class_name MapRenderer
 extends Node2D
 ## Draws the macro map from economy state: static seeded starfield, stroked
-## rings, shape glyphs for resources, heading-triangle ships, ring-trimmed
-## route lines. Pure view: reads, never mutates.
+## rings, heading-triangle ships, and ring-trimmed route lines. Resource
+## shapes live in panels, not as floating map decoration. Pure view: reads,
+## never mutates.
 ## Color is information: stars are monochrome amber-gray (STAR_DIM/
-## STAR_BRIGHT only); only game objects (nodes, glyphs, ships) are colored.
+## STAR_BRIGHT only); only game objects (nodes and ships) are colored.
 ## Click within ~30 px of a system center selects it (second BRIGHT ring);
 ## clicking empty space deselects. UI clicks never reach here: Controls
 ## consume them before unhandled input.
@@ -14,7 +15,6 @@ signal selection_changed(system_id: String)
 const NODE_RADIUS := 16.0
 const SELECT_RADIUS := 30.0
 const STAR_COUNT := 400
-const KEEPOUT_NODE := 90.0
 const KEEPOUT_ROUTE := 28.0
 const HUD_BLOCK := Vector2(340.0, 110.0)  # top-left viewport block, px
 
@@ -73,10 +73,13 @@ func _sample_star(
 
 
 func _in_node_keepout(p: Vector2) -> bool:
+	## Ring + selection radius only; there is no floating glyph row to
+	## reserve additional space for.
 	if economy == null:
 		return false
+	var keepout := NODE_RADIUS + SELECT_RADIUS
 	for id in economy.systems:
-		if p.distance_to(economy.systems[id]["pos"]) < KEEPOUT_NODE:
+		if p.distance_to(economy.systems[id]["pos"]) < keepout:
 			return true
 	return false
 
@@ -159,10 +162,6 @@ func _draw() -> void:
 func _draw_system(s: Dictionary) -> void:
 	var pos: Vector2 = s["pos"]
 	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.STATE, 1.5, true)
-	var i := 0
-	for res in s["produces"]:
-		_draw_glyph(String(res), pos + Vector2(-34.0 - i * 16.0, -14.0))
-		i += 1
 	draw_string(
 		font,
 		pos + Vector2(-100.0, NODE_RADIUS + 24.0),
@@ -172,27 +171,6 @@ func _draw_system(s: Dictionary) -> void:
 		18,
 		Palette.STATE
 	)
-
-
-func _draw_glyph(res: String, at: Vector2) -> void:
-	## Unmistakable shapes only: ore = diamond, food = hexagon.
-	var pts := PackedVector2Array()
-	if res == "ore":
-		pts = PackedVector2Array(
-			[
-				at + Vector2(0.0, -5.5),
-				at + Vector2(5.0, 0.0),
-				at + Vector2(0.0, 5.5),
-				at + Vector2(-5.0, 0.0)
-			]
-		)
-	elif res == "food":
-		for k in 6:
-			var ang := TAU * float(k) / 6.0
-			pts.append(at + Vector2(cos(ang), sin(ang)) * 5.5)
-	else:
-		return
-	draw_colored_polygon(pts, Palette.STATE)
 
 
 func _draw_ship(s: Dictionary) -> void:

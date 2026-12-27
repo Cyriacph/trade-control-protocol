@@ -34,7 +34,7 @@ func _ready() -> void:
 	menu_button.pressed.connect(func() -> void: menu_pressed.emit())
 	row.add_child(menu_button)
 	credits_label = _label("")
-	credits_label.tooltip_text = "CREDITS. The only global number. Earned by demand."
+	credits_label.tooltip_text = "CREDITS. Completed contracts and owned generation."
 	row.add_child(credits_label)
 	income_label = _label("")
 	income_label.tooltip_text = "INCOME ESTIMATE. Trailing 10 s credit flow. Not a promise."

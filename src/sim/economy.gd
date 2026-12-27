@@ -1,14 +1,12 @@
 class_name Economy
 extends RefCounted
-## Headless macro economy. Systems are the graph nodes; planets are facility
+## Headless macro economy. Systems are graph nodes; planets are facility
 ## slots inside them. Pure state + tick(): no rendering, no Nodes.
-## Ships loop on 2-stop routes: load what the origin produces and the
-## destination demands, deliver, take the back-haul, repeat. Hull stats
-## (cost, capacity, speed) come from data/ships.json, never from code.
-## Construction runs as projects: start_project charges the order fee in
-## credits, then the site absorbs build resources from the system depot
-## each tick until the facility completes. A depot run dry stalls the
-## site — a state, not an error.
+## Contracts are the only commodity-to-credit path. Ships load for active
+## contracts first, then for stock useful to a destination that does not
+## produce that resource. Unmatched unload enters capped destination stock.
+## Solar facilities add owned credit generation every tick. Construction
+## absorbs depot stock freely; production idles while that stock is capped.
 
 var credits: BigNum
 var systems: Dictionary = {}
@@ -16,11 +14,17 @@ var resources: Dictionary = {}
 var facilities: Dictionary = {}
 var planet_types: Dictionary = {}
 var ship_types: Dictionary = {}
+var contract_rules: Dictionary = {}
+var open_contracts: Array = []
+var active_contracts: Array = []
 var routes: Array = []
 var ships: Array = []
 var delivered := 0.0
 var time := 0.0
 var _project_seq := 0
+var _contract_seq := 0
+var _contract_regen_elapsed := 0.0
+var _contracts_enabled := false
 
 
 func setup(
@@ -28,22 +32,33 @@ func setup(
 	res_data: Dictionary,
 	fac_data: Dictionary,
 	ptype_data: Dictionary,
-	ship_data: Dictionary
+	ship_data: Dictionary,
+	contract_data: Dictionary = {}
 ) -> void:
 	resources = res_data
 	facilities = fac_data
 	planet_types = ptype_data
 	ship_types = ship_data
+	contract_rules = contract_data
+	if contract_rules.is_empty():
+		# main.gd intentionally keeps its existing setup call. Tests may
+		# inject rules explicitly; the game reads the same data file here.
+		contract_rules = Data.load_json("res://data/contracts.json")
+	_contracts_enabled = Data.validate_contracts(contract_rules)
+	open_contracts.clear()
+	active_contracts.clear()
+	_contract_seq = 0
+	_contract_regen_elapsed = 0.0
 	if ship_types.is_empty():
 		push_error("Economy: setup found no ship types in data/ships.json")
 	credits = BigNum.from(float(world.get("starting_credits", 50.0)))
 	for s in world.get("systems", []):
 		s["produces"] = system_production(s)
 		var stock := {}
-		for res in s["produces"]:
-			stock[res] = 0.0
-		for res in s.get("demand", {}):
-			stock[res] = 0.0
+		# Every resource has a depot row, including resources this system
+		# does not produce and may receive by ship or contract.
+		for res in resources:
+			stock[String(res)] = 0.0
 		s["stock"] = stock
 		s["pos"] = Vector2(s["pos"][0], s["pos"][1])
 		systems[s["id"]] = s
@@ -51,11 +66,13 @@ func setup(
 		routes.append([String(r[0]), String(r[1])])
 		add_ship(String(r[0]), String(r[1]))
 		add_ship(String(r[1]), String(r[0]))
+	_refill_open_contracts()
 
 
 func system_production(s: Dictionary) -> Dictionary:
-	## Aggregated output per resource: each facility's base rate times the
-	## host planet type's modifier for that facility, summed over all planets.
+	## Aggregated commodity output: each facility's base rate times the
+	## host planet type's modifier, summed over all planets. Credit-only
+	## facilities such as solar farms do not enter this commodity table.
 	var out := {}
 	for p in s.get("planets", []):
 		var mods: Dictionary = planet_types.get(String(p.get("type", "")), {}).get("modifiers", {})
@@ -67,6 +84,21 @@ func system_production(s: Dictionary) -> Dictionary:
 			var mult := float(mods.get(String(fac), 1.0))
 			out[res] = float(out.get(res, 0.0)) + float(fd.get("base", 0.0)) * mult
 	return out
+
+
+func system_credit_generation(s: Dictionary) -> float:
+	## Owned passive generation in CR/s, with the same planet-type
+	## modifier language as commodity production.
+	var total := 0.0
+	for p in s.get("planets", []):
+		var mods: Dictionary = planet_types.get(String(p.get("type", "")), {}).get("modifiers", {})
+		for fac in p.get("facilities", []):
+			var fd: Dictionary = facilities.get(String(fac), {})
+			var rate := float(fd.get("credit_rate", 0.0))
+			if rate <= 0.0:
+				continue
+			total += rate * float(mods.get(String(fac), 1.0))
+	return total
 
 
 func default_ship_type() -> String:
@@ -102,23 +134,140 @@ func _ship_speed(s: Dictionary) -> float:
 
 
 func _ship_capacity(s: Dictionary) -> float:
+	## Hull capacity from data/ships.json — no balance numbers in code.
 	return float(ship_types.get(String(s.get("type", "")), {}).get("capacity", 0.0))
 
 
 func tick(delta: float) -> void:
 	time += delta
+	_add_passive_credits(delta)
 	for id in systems:
 		var s: Dictionary = systems[id]
+		var cap := float(s["depot_cap"])
 		for res in s["produces"]:
-			s["stock"][res] = float(s["stock"][res]) + float(s["produces"][res]) * delta
-		for res in s.get("demand", {}):
-			s["stock"][res] = maxf(0.0, float(s["stock"][res]) - float(s["demand"][res]) * delta)
+			var current := float(s["stock"].get(res, 0.0))
+			if current >= cap:
+				continue
+			var produced := float(s["produces"][res]) * delta
+			s["stock"][res] = minf(cap, current + produced)
 	_absorb_projects(delta)
+	_regenerate_contracts(delta)
 	for s in ships:
 		s["progress"] += _ship_speed(s) * delta
 		while s["progress"] >= 1.0:
 			s["progress"] -= 1.0
 			_arrive(s)
+
+
+func _add_passive_credits(delta: float) -> void:
+	## Aggregate first, then cross into BigNum once per tick. Credits are
+	## never stored as float state.
+	var rate := 0.0
+	for id in systems:
+		rate += system_credit_generation(systems[id])
+	if rate > 0.0:
+		credits = credits.add(BigNum.from(rate * delta))
+
+
+func _regenerate_contracts(delta: float) -> void:
+	## Open offers replenish on the data-driven regeneration cadence.
+	## Completion also creates an offer immediately (see below).
+	if not _contracts_enabled:
+		return
+	var regen := float(contract_rules.get("regen_seconds", 0.0))
+	if regen <= 0.0:
+		return
+	_contract_regen_elapsed += delta
+	while _contract_regen_elapsed >= regen:
+		_contract_regen_elapsed -= regen
+		_refill_open_contracts()
+
+
+func _refill_open_contracts() -> void:
+	if not _contracts_enabled:
+		return
+	var target := int(contract_rules.get("open_contracts", 0))
+	while open_contracts.size() < target:
+		if not _generate_contract():
+			break
+
+
+func _generate_contract() -> bool:
+	## Deterministic targeting from data alone: cycle through resource /
+	## destination pairs where the destination does not produce the resource.
+	## Units use base_units exactly; no undocumented variance is invented.
+	if not _contracts_enabled:
+		return false
+	if open_contracts.size() >= int(contract_rules.get("open_contracts", 0)):
+		return false
+	var candidates := _contract_candidates()
+	if candidates.is_empty():
+		return false
+	_contract_seq += 1
+	var pick: Dictionary = candidates[_contract_seq % candidates.size()]
+	var units := float(contract_rules["base_units"])
+	var reward := BigNum.from(units * float(contract_rules["reward_per_unit"]))
+	(
+		open_contracts
+		. append(
+			{
+				"id": "contract-%d" % _contract_seq,
+				"resource": String(pick["resource"]),
+				"system_id": String(pick["system_id"]),
+				"units": units,
+				"remaining": units,
+				"reward": reward,
+			}
+		)
+	)
+	return true
+
+
+func _contract_candidates() -> Array:
+	var candidates: Array = []
+	for id in systems:
+		var s: Dictionary = systems[id]
+		for res in resources:
+			var res_id := String(res)
+			if float(s["produces"].get(res_id, 0.0)) > 0.0:
+				continue
+			candidates.append({"system_id": String(id), "resource": res_id})
+	return candidates
+
+
+func accept_contract(id: String) -> bool:
+	## Move one open offer to active paperwork. Open offers replenish on
+	## the regeneration cadence; active slots are capped by data.
+	if not _contracts_enabled:
+		return false
+	if active_contracts.size() >= int(contract_rules.get("max_active", 0)):
+		return false
+	for i in open_contracts.size():
+		if String(open_contracts[i]["id"]) != id:
+			continue
+		var contract: Dictionary = open_contracts[i]
+		open_contracts.remove_at(i)
+		active_contracts.append(contract)
+		return true
+	return false
+
+
+func _matching_contract(system_id: String, res: String) -> Dictionary:
+	for contract in active_contracts:
+		if String(contract["system_id"]) == system_id and String(contract["resource"]) == res:
+			return contract
+	return {}
+
+
+func _complete_contract(contract: Dictionary) -> void:
+	var reward: BigNum = contract["reward"]
+	credits = credits.add(reward)
+	for i in active_contracts.size():
+		if String(active_contracts[i]["id"]) == String(contract["id"]):
+			active_contracts.remove_at(i)
+			break
+	# Completion generates a replacement immediately when below the offer cap.
+	_generate_contract()
 
 
 func _absorb_projects(delta: float) -> void:
@@ -163,8 +312,8 @@ func _absorb_one(s: Dictionary, p: Dictionary, delta: float) -> void:
 
 
 func _complete_project(s: Dictionary, p: Dictionary) -> void:
-	## Site finished: the facility joins the planet, production and stock
-	## keys recompute, the pending marker clears.
+	## Site finished: the facility joins the planet, production recomputes,
+	## and the pending marker clears.
 	var pend: Dictionary = p["pending"]
 	var facs: Array = p.get("facilities", [])
 	facs.append(String(pend["facility"]))
@@ -178,12 +327,22 @@ func _complete_project(s: Dictionary, p: Dictionary) -> void:
 
 func _arrive(s: Dictionary) -> void:
 	var dest: Dictionary = systems[s["to"]]
-	var res: String = s["cargo_res"]
-	if res != "" and dest.get("demand", {}).has(res):
-		var units: float = s["cargo"]
-		dest["stock"][res] = float(dest["stock"][res]) + units
-		credits = credits.add(BigNum.from(units * price(res)))
-		delivered += units
+	var res := String(s["cargo_res"])
+	if res != "":
+		var units := maxf(float(s["cargo"]), 0.0)
+		if units > 0.0:
+			delivered += units
+			var contract := _matching_contract(String(s["to"]), res)
+			if not contract.is_empty():
+				# All units in a matching unload belong to the contract;
+				# overfill is not diverted into stock.
+				contract["remaining"] = float(contract["remaining"]) - units
+				if float(contract["remaining"]) <= 0.0:
+					_complete_contract(contract)
+			else:
+				var cap := float(dest["depot_cap"])
+				var current := float(dest["stock"].get(res, 0.0))
+				dest["stock"][res] = minf(cap, current + units)
 		s["cargo"] = 0.0
 		s["cargo_res"] = ""
 	_load(s, s["to"], s["from"])
@@ -193,21 +352,34 @@ func _arrive(s: Dictionary) -> void:
 
 
 func _load(s: Dictionary, at_id: String, toward_id: String) -> void:
+	## Active contract cargo has priority. Otherwise haul produced stock
+	## to a destination that does not produce that resource itself.
 	var at: Dictionary = systems[at_id]
 	var toward: Dictionary = systems[toward_id]
+	for contract in active_contracts:
+		if String(contract["system_id"]) != toward_id:
+			continue
+		var res := String(contract["resource"])
+		if at["produces"].has(res) and _take_cargo(s, at, res):
+			return
 	for res in at["produces"]:
-		if toward.get("demand", {}).has(res):
-			var take := minf(_ship_capacity(s), float(at["stock"][res]))
-			at["stock"][res] = float(at["stock"][res]) - take
-			s["cargo"] = take
-			s["cargo_res"] = String(res)
+		if float(toward["produces"].get(String(res), 0.0)) > 0.0:
+			continue
+		if _take_cargo(s, at, String(res)):
 			return
 	s["cargo"] = 0.0
 	s["cargo_res"] = ""
 
 
-func price(res: String) -> float:
-	return float(resources.get(res, {}).get("price", 1.0))
+func _take_cargo(s: Dictionary, at: Dictionary, res: String) -> bool:
+	var available := float(at["stock"].get(res, 0.0))
+	var take := minf(_ship_capacity(s), available)
+	if take <= 0.0:
+		return false
+	at["stock"][res] = available - take
+	s["cargo"] = take
+	s["cargo_res"] = res
+	return true
 
 
 func can_afford(amount: BigNum) -> bool:

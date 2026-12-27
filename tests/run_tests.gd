@@ -9,6 +9,10 @@ func _init() -> void:
 	_test_setup()
 	_test_bignum()
 	_test_economy()
+	_test_contracts()
+	_test_contract_generation()
+	_test_depot_cap()
+	_test_solar()
 	_test_projects()
 	_test_stall()
 	_test_buy_ship()
@@ -54,6 +58,7 @@ func _test_economy() -> void:
 	Data.validate_world(world)
 	Data.validate_ships(ship_types)
 	var e := Economy.new()
+	# Five arguments exercise the game's default contracts.json load path.
 	e.setup(world, resources, facilities, planet_types, ship_types)
 	_check(
 		"euler ore 1.2/s",
@@ -65,10 +70,11 @@ func _test_economy() -> void:
 	)
 	_check("starts with credits", e.credits.to_float() > 0.0)
 	_check("starter fleet of two (inherited, free)", e.ships.size() == 2)
+	_check("default contract offers generated", e.open_contracts.size() == 3)
 	var before: float = e.credits.to_float()
 	e.tick(400.0)
-	_check("credits grow", e.credits.to_float() > before)
-	_check("cargo delivered", e.delivered > 0.0)
+	_check("delivery does not pay directly", absf(e.credits.to_float() - before) < 1e-9)
+	_check("cargo delivered without payment", e.delivered > 0.0)
 
 
 func _fresh_economy() -> Economy:
@@ -80,10 +86,11 @@ func _fresh_economy() -> Economy:
 	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
 	var planet_types: Dictionary = Data.load_json("res://data/planet_types.json")
 	var ship_types: Dictionary = Data.load_json("res://data/ships.json")
+	var contract_rules: Dictionary = Data.load_json("res://data/contracts.json")
 	Data.validate_world(world)
 	Data.validate_ships(ship_types)
 	var e := Economy.new()
-	e.setup(world, resources, facilities, planet_types, ship_types)
+	e.setup(world, resources, facilities, planet_types, ship_types, contract_rules)
 	return e
 
 
@@ -98,47 +105,173 @@ func _pending(e: Economy, system_id: String, planet_id: String) -> Dictionary:
 	return _planet(e, system_id, planet_id).get("pending", {})
 
 
+func _deliver(e: Economy, system_id: String, res: String, units: float) -> void:
+	## White-box unload arrangement: place cargo on a real ship and invoke
+	## the same arrival handler used by tick. Credits and stock are not set
+	## directly here; the normal contract/depot path determines the result.
+	var ship: Dictionary = e.ships[0]
+	ship["from"] = "dijkstra" if system_id == "euler" else "euler"
+	ship["to"] = system_id
+	ship["cargo_res"] = res
+	ship["cargo"] = units
+	e._arrive(ship)
+
+
+func _complete_first_contract(e: Economy) -> bool:
+	if e.open_contracts.is_empty():
+		return false
+	var contract: Dictionary = e.open_contracts[0]
+	if not e.accept_contract(String(contract["id"])):
+		return false
+	_deliver(
+		e, String(contract["system_id"]), String(contract["resource"]), float(contract["remaining"])
+	)
+	return e.active_contracts.is_empty()
+
+
+func _run_pending(e: Economy, system_id: String, planet_id: String) -> bool:
+	var guard := 0
+	while not _pending(e, system_id, planet_id).is_empty() and guard < 100:
+		e.tick(10.0)
+		guard += 1
+	return _pending(e, system_id, planet_id).is_empty()
+
+
+func _test_contracts() -> void:
+	print("[Contracts]")
+	var e := _fresh_economy()
+	var contract: Dictionary = e.open_contracts[0]
+	var id := String(contract["id"])
+	var system_id := String(contract["system_id"])
+	var res := String(contract["resource"])
+	var units := float(contract["units"])
+	var reward: float = contract["reward"].to_float()
+	var before: float = e.credits.to_float()
+	_check("accept open contract", e.accept_contract(id))
+	_check(
+		"open offer moves to active",
+		e.active_contracts.size() == 1 and e.open_contracts.size() == 2
+	)
+	_check("max_active enforced", not e.accept_contract(String(e.open_contracts[0]["id"])))
+	_check("active count remains capped", e.active_contracts.size() == 1)
+	_deliver(e, system_id, res, units * 0.4)
+	var active: Dictionary = e.active_contracts[0]
+	_check(
+		"partial unload advances remaining", absf(float(active["remaining"]) - units * 0.6) < 1e-9
+	)
+	_check("contract unload bypasses stock", float(e.systems[system_id]["stock"][res]) == 0.0)
+	_check("partial contract pays nothing yet", absf(e.credits.to_float() - before) < 1e-9)
+	_deliver(e, system_id, res, float(active["remaining"]))
+	_check("completion clears active contract", e.active_contracts.is_empty())
+	_check("completion pays exact reward", absf((e.credits.to_float() - before) - reward) < 1e-6)
+	_check("completion generates replacement offer", e.open_contracts.size() == 3)
+
+
+func _test_contract_generation() -> void:
+	print("[ContractGeneration]")
+	var e := _fresh_economy()
+	e.ships.clear()  # Isolate offer regeneration from cargo arrivals.
+	var target := int(e.contract_rules["open_contracts"])
+	_check("initial open offer count", e.open_contracts.size() == target)
+	_check("offers target non-produced resources", _offer_targets_are_valid(e))
+	var first_id := String(e.open_contracts[0]["id"])
+	_check("accept for regeneration test", e.accept_contract(first_id))
+	_check("accept temporarily lowers open count", e.open_contracts.size() == target - 1)
+	e.tick(float(e.contract_rules["regen_seconds"]))
+	_check("regen restores open offer count", e.open_contracts.size() == target)
+	e.tick(float(e.contract_rules["regen_seconds"]))
+	_check("regen never exceeds open offer cap", e.open_contracts.size() == target)
+
+
+func _offer_targets_are_valid(e: Economy) -> bool:
+	var valid := true
+	for contract in e.open_contracts:
+		var system_id := String(contract["system_id"])
+		var res := String(contract["resource"])
+		if float(e.systems[system_id]["produces"].get(res, 0.0)) > 0.0:
+			valid = false
+		var units := float(contract["units"])
+		var expected := units * float(e.contract_rules["reward_per_unit"])
+		var reward: float = contract["reward"].to_float()
+		if absf(reward - expected) > 1e-9:
+			valid = false
+	return valid
+
+
+func _test_depot_cap() -> void:
+	print("[DepotCap]")
+	var e := _fresh_economy()
+	var cap := float(e.systems["dijkstra"]["depot_cap"])
+	var before: float = e.credits.to_float()
+	_deliver(e, "dijkstra", "ore", 25.0)
+	_check("unmatched unload enters stock", float(e.systems["dijkstra"]["stock"]["ore"]) == 25.0)
+	_check("unmatched unload pays nothing", absf(e.credits.to_float() - before) < 1e-9)
+	_deliver(e, "dijkstra", "ore", cap * 2.0)
+	_check("unload clamps at depot cap", float(e.systems["dijkstra"]["stock"]["ore"]) == cap)
+	var production := _fresh_economy()
+	production.ships.clear()
+	production.systems["euler"]["stock"]["ore"] = cap
+	production.systems["euler"]["stock"]["food"] = 25.0
+	production.tick(10.0)
+	_check("production idles at cap", float(production.systems["euler"]["stock"]["ore"]) == cap)
+	_check("no standing stock drain", float(production.systems["euler"]["stock"]["food"]) == 25.0)
+	production.systems["euler"]["stock"]["ore"] = cap - 1.0
+	production.tick(1.0)
+	_check(
+		"production never exceeds cap", float(production.systems["euler"]["stock"]["ore"]) == cap
+	)
+
+
+func _test_solar() -> void:
+	print("[Solar]")
+	var e := _fresh_economy()
+	_check("solar test funding contract", _complete_first_contract(e))
+	_check("order solar farm on barren", e.start_project("euler", "euler-c", "solar_farm"))
+	_check("solar project completes", _run_pending(e, "euler", "euler-c"))
+	var built: Array = _planet(e, "euler", "euler-c").get("facilities", [])
+	_check("solar facility appended", built.has("solar_farm"))
+	var rate := e.system_credit_generation(e.systems["euler"])
+	_check("barren solar multiplier x3", absf(rate - 1.5) < 1e-9)
+	var before: float = e.credits.to_float()
+	e.tick(10.0)
+	_check("solar credits flow each tick", absf((e.credits.to_float() - before) - 15.0) < 1e-6)
+	var other := _fresh_economy()
+	var mineral: Dictionary = _planet(other, "euler", "euler-b")
+	mineral["facilities"].append("solar_farm")
+	_check(
+		"mineral solar multiplier x1",
+		absf(other.system_credit_generation(other.systems["euler"]) - 0.5) < 1e-9
+	)
+
+
 func _test_projects() -> void:
 	print("[Projects]")
 	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
 	var cost := float(facilities["mine"]["cost"])
-	# starting_credits (50) is below the mine fee (80), so the success
-	# case accrues credits by ticking first: the galaxy only moves while
-	# it runs (presence law). No state is mutated from outside.
 	var e := _fresh_economy()
-	e.tick(400.0)
-	_check("accrued credits cover a mine", e.can_afford(BigNum.from(cost)))
+	_check("project funding contract", _complete_first_contract(e))
+	_check("contract credits cover a mine", e.can_afford(BigNum.from(cost)))
 	var before: float = e.credits.to_float()
 	_check("start project mine on euler-c", e.start_project("euler", "euler-c", "mine"))
-	_check(
-		"credits drop by exactly the fee", absf((before - e.credits.to_float()) - cost) < 1e-6
-	)
+	_check("credits drop by exactly the fee", absf((before - e.credits.to_float()) - cost) < 1e-6)
 	_check("second order rejected while pending", not e.start_project("euler", "euler-c", "mine"))
 	var pend := _pending(e, "euler", "euler-c")
 	_check("pending records the requirement", not pend.is_empty() and float(pend["required"]) > 0.0)
 	var absorbed0 := float(pend["absorbed"])
 	e.tick(10.0)
 	pend = _pending(e, "euler", "euler-c")
-	_check("site absorbs ore over ticks", not pend.is_empty() and float(pend["absorbed"]) > absorbed0)
-	# Euler's depot is plentiful: run the site to completion.
-	var guard := 0
-	while not _pending(e, "euler", "euler-c").is_empty() and guard < 100:
-		e.tick(10.0)
-		guard += 1
-	_check("project completes with enough stock", _pending(e, "euler", "euler-c").is_empty())
+	_check(
+		"site absorbs ore over ticks", not pend.is_empty() and float(pend["absorbed"]) > absorbed0
+	)
+	_check("project completes with enough stock", _run_pending(e, "euler", "euler-c"))
 	var built: Array = _planet(e, "euler", "euler-c").get("facilities", [])
 	_check("facility appended on completion", built.size() == 1)
 	_check(
 		"euler ore rate 1.2 -> 1.6",
 		absf(float(e.systems["euler"]["produces"].get("ore", 0.0)) - 1.6) < 1e-9
 	)
-	# Slot 2 is orderable again once the first site completed.
 	_check("second mine on euler-c (slot 2)", e.start_project("euler", "euler-c", "mine"))
-	guard = 0
-	while not _pending(e, "euler", "euler-c").is_empty() and guard < 100:
-		e.tick(10.0)
-		guard += 1
-	_check("second project completes", _pending(e, "euler", "euler-c").is_empty())
+	_check("second project completes", _run_pending(e, "euler", "euler-c"))
 	_check("third order fails (slots full)", not e.start_project("euler", "euler-c", "mine"))
 	var poor := _fresh_economy()
 	_check("fresh credits below fee", not poor.can_afford(BigNum.from(cost)))
@@ -153,11 +286,10 @@ func _test_stall() -> void:
 	var facilities: Dictionary = Data.load_json("res://data/facilities.json")
 	var cost := float(facilities["mine"]["cost"])
 	var e := _fresh_economy()
-	e.tick(400.0)
-	_check("accrued credits cover a mine", e.can_afford(BigNum.from(cost)))
-	# Arrange a zero-stock depot: dijkstra's ore custody is emptied by
-	# hand. White-box arrangement — no public API drains a depot on
-	# demand; the sim itself never mutates state from outside.
+	_check("stall funding contract", _complete_first_contract(e))
+	_check("contract credits cover a mine", e.can_afford(BigNum.from(cost)))
+	# Arrange a zero-stock depot by hand. White-box arrangement only; the
+	# project itself still uses the normal absorption path.
 	e.systems["dijkstra"]["stock"]["ore"] = 0.0
 	_check("start project on dijkstra-c", e.start_project("dijkstra", "dijkstra-c", "mine"))
 	e.tick(10.0)
@@ -173,7 +305,7 @@ func _test_buy_ship() -> void:
 	var cost := float(ship_types["shuttle"]["cost"])
 	var speed := float(ship_types["shuttle"]["speed"])
 	var e := _fresh_economy()
-	e.tick(400.0)
+	_check("ship funding contract", _complete_first_contract(e))
 	var before: float = e.credits.to_float()
 	var n := e.ships.size()
 	_check("buy ship on euler-dijkstra", e.buy_ship("euler", "dijkstra"))

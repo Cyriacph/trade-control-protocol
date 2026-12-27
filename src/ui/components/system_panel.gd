@@ -1,23 +1,18 @@
 class_name SystemPanel
 extends PanelContainer
-## Scene component: the floating system management popup (greybox pilot,
-## #038; layout v4, #044). Greybox law: default engine theme — structure
-## and behavior only, no custom styleboxes, fonts, or colors. Instantiated
-## from system_panel.tscn by ui_shell; the scene holds the static skeleton
-## (Scroll > %Content), this script populates it from economy state.
-## Both scene files are produced by generate_components.gd.
-##
-## The popup shows depot stock, production, demand, planets, facility
-## slots, and build controls. Build flow: slots and BUILD buttons emit
-## build_requested upward; the shell wires that to economy.start_project
-## — credits are the order fee, the site then absorbs build resources
-## from the system depot over time (decisions #040). The UI never
-## mutates economy state.
+## Scene component: tabbed floating system info panel (greybox law).
+## STOCK shows local depot rows, PRODUCTION keeps the existing planet
+## slots and build buttons, and PROJECTS shows live construction sites.
+## PRODUCTION is the default tab. The scene skeleton is produced only by
+## generate_components.gd; dynamic content is built here from sim state.
+## FacilitySlot wiring is unchanged: slot -> panel -> shell -> economy.
 
 signal build_requested(planet_id: String, facility_name: String)
 signal close_requested
+signal layout_changed
 
 const SLOT_SCENE_PATH := "res://src/ui/components/facility_slot.tscn"
+const PRODUCTION_TAB := 1
 
 @export var system_id: String = "":
 	set(v):
@@ -29,19 +24,32 @@ var economy: Economy
 var _slot_scene: PackedScene
 var _slots: Array = []
 var _build_buttons: Array = []
+var _usage_labels: Array = []
+var _stock_rows: Array = []
+var _project_rows: Array = []
+var _projects_key := ""
 
-@onready var _content: VBoxContainer = %Content
+@onready var _header: HBoxContainer = %Header
+@onready var _tabs: TabContainer = %Tabs
+@onready var _stock_content: VBoxContainer = %StockContent
+@onready var _production_content: VBoxContainer = %ProductionContent
+@onready var _projects_content: VBoxContainer = %ProjectsContent
 
 
 func _ready() -> void:
 	visible = false
+	_tabs.current_tab = PRODUCTION_TAB
+	_tabs.tab_changed.connect(func(_index: int) -> void: layout_changed.emit())
 	if system_id != "":
 		_rebuild()
 
 
 func show_system(id: String) -> void:
-	## Selection entry point used by the shell.
+	## Selection entry point used by the shell. Every newly opened system
+	## starts on PRODUCTION; subsequent tab choices remain until closed.
 	visible = id != "" and economy != null and economy.systems.has(id)
+	if visible:
+		_tabs.current_tab = PRODUCTION_TAB
 	system_id = id if visible else ""
 
 
@@ -53,17 +61,22 @@ func refresh() -> void:
 
 
 func content_height() -> float:
-	## Content-driven height for the shell's layout (layout v3, #043):
-	## the scroll reports ~zero minimum height, so the content box is
-	## measured directly.
+	## The shell fits the tallest tab so switching tabs never jumps the
+	## panel. Scroll containers report ~zero minimum height themselves.
 	if not is_node_ready():
 		return 0.0
-	return _content.get_combined_minimum_size().y
+	var height := 0.0
+	for content in [_stock_content, _production_content, _projects_content]:
+		height = maxf(height, content.get_combined_minimum_size().y)
+	return height
 
 
 func _process(_delta: float) -> void:
-	if visible:
-		_refresh_buttons()
+	if not visible or not economy.systems.has(system_id):
+		return
+	_refresh_stock()
+	_refresh_buttons()
+	_refresh_projects()
 
 
 func _load_slot_scene() -> PackedScene:
@@ -79,43 +92,69 @@ func _rebuild() -> void:
 		return
 	if not economy.systems.has(system_id):
 		return
-	for c in _content.get_children():
-		_content.remove_child(c)
-		c.queue_free()
+	var s: Dictionary = economy.systems[system_id]
+	_clear(_header)
+	_clear(_stock_content)
+	_clear(_production_content)
+	_clear(_projects_content)
 	_slots.clear()
 	_build_buttons.clear()
-	var s: Dictionary = economy.systems[system_id]
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 8)
-	_content.add_child(header)
+	_usage_labels.clear()
+	_stock_rows.clear()
+	_project_rows.clear()
+	_build_header(s)
+	_rebuild_stock(s)
+	_production_content.add_child(_label("PLANETS / FACILITY SLOTS:"))
+	for p in s.get("planets", []):
+		_build_planet_block(p)
+	_projects_key = _projects_key_for(s)
+	_rebuild_projects(s)
+	_refresh_stock()
+	_refresh_buttons()
+	_refresh_projects()
+
+
+func _clear(node: Node) -> void:
+	for child in node.get_children():
+		node.remove_child(child)
+		child.queue_free()
+
+
+func _build_header(s: Dictionary) -> void:
+	_header.add_theme_constant_override("separation", 8)
 	var title := _label(String(s.get("name", system_id)).to_upper())
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_header.add_child(title)
 	var close_button := Button.new()
 	close_button.text = "CLOSE"
 	close_button.tooltip_text = "CLOSE. Deselection is not deletion."
 	close_button.pressed.connect(func() -> void: close_requested.emit())
-	header.add_child(close_button)
-	_content.add_child(_label("DEPOT / DEMAND:"))
-	var dem: Dictionary = s.get("demand", {})
-	var stock: Dictionary = s.get("stock", {})
-	if stock.is_empty():
-		_content.add_child(_label("NONE. A GIVER."))
-	for res in stock:
+	_header.add_child(close_button)
+
+
+func _rebuild_stock(s: Dictionary) -> void:
+	_stock_content.add_child(_label("DEPOT CAP %.1f PER RESOURCE." % float(s["depot_cap"])))
+	for res in s.get("stock", {}):
 		var res_id := String(res)
-		var pr := float(s.get("produces", {}).get(res_id, 0.0))
-		var dr := float(dem.get(res_id, 0.0))
-		var line := _label(
-			(
-				"%s  STOCK %.1f  PROD %s  DEMAND %s"
-				% [_res_name(res_id), float(stock[res]), _rate(pr, true), _rate(dr, false)]
-			)
-		)
+		var line := _label("")
 		_tip(line, Tooltips.resource(economy, res_id))
-		_content.add_child(line)
-	for p in s.get("planets", []):
-		_build_planet_block(p)
-	_refresh_buttons()
+		_stock_content.add_child(line)
+		_stock_rows.append({"res": res_id, "label": line})
+
+
+func _refresh_stock() -> void:
+	## Stock, production, and cap only. Standing demand has no display.
+	var s: Dictionary = economy.systems[system_id]
+	var cap := float(s["depot_cap"])
+	for row in _stock_rows:
+		var res := String(row["res"])
+		var rate := float(s["produces"].get(res, 0.0))
+		var production := "+%.1f/s" % rate if rate > 0.0 else "-"
+		var line: Label = row["label"]
+		line.text = (
+			"%s  STOCK %.1f / %.1f  PROD %s"
+			% [_res_name(res), float(s["stock"].get(res, 0.0)), cap, production]
+		)
 
 
 func _label(text: String) -> Label:
@@ -135,18 +174,11 @@ func _res_name(res: String) -> String:
 	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
 
 
-func _rate(value: float, positive: bool) -> String:
-	## Compact depot rate: production is positive, demand is negative.
-	if value <= 0.0:
-		return "-"
-	return "%+.1f/s" % (value if positive else -value)
-
-
 func _build_planet_block(p: Dictionary) -> void:
 	var planet_id := String(p.get("id", ""))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	_content.add_child(box)
+	_production_content.add_child(box)
 	var tip := Tooltips.planet(economy, p)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
@@ -163,9 +195,9 @@ func _build_planet_block(p: Dictionary) -> void:
 	var usage := _label("FACILITIES %d/%d" % [facilities.size(), int(p.get("slots", 0))])
 	_tip(usage, tip)
 	box.add_child(usage)
-	# Slots: one FacilitySlot scene instance per planet slot. States are
-	# assigned by _refresh_buttons (here and every frame): built slots,
-	# the pending site on the next free slot, or empty.
+	_usage_labels.append({"planet_id": planet_id, "label": usage})
+	# Slots: one FacilitySlot scene instance per planet slot. The scene
+	# path, signal name, and bind order are identical to the pre-tab panel.
 	var slots_row := HBoxContainer.new()
 	slots_row.add_theme_constant_override("separation", 6)
 	box.add_child(slots_row)
@@ -174,7 +206,8 @@ func _build_planet_block(p: Dictionary) -> void:
 		slot.build_requested.connect(_on_slot_build.bind(planet_id))
 		slots_row.add_child(slot)
 		_slots.append({"slot": slot, "planet_id": planet_id, "index": i})
-	# BUILD buttons: one per facility type in data/facilities.json.
+	# BUILD buttons: one per facility type in data/facilities.json,
+	# including SOLAR FARM when present in data.
 	var build_row := HBoxContainer.new()
 	build_row.add_theme_constant_override("separation", 6)
 	box.add_child(build_row)
@@ -208,6 +241,12 @@ func _refresh_buttons() -> void:
 	if not economy.systems.has(system_id):
 		return
 	var s: Dictionary = economy.systems[system_id]
+	for entry in _usage_labels:
+		var p := _find_planet(s, String(entry["planet_id"]))
+		if p.is_empty():
+			continue
+		var label: Label = entry["label"]
+		label.text = "FACILITIES %d/%d" % [p.get("facilities", []).size(), int(p.get("slots", 0))]
 	for entry in _build_buttons:
 		var p := _find_planet(s, String(entry["planet_id"]))
 		if p.is_empty():
@@ -249,9 +288,94 @@ func _refresh_buttons() -> void:
 
 
 func _glyph_resource(fac_id: String) -> String:
-	## The facility's own resource glyph (what it produces) — same shapes
-	## as the map: ore diamond, food hexagon.
+	## Resource shapes remain panel language, not map decoration.
 	return String(economy.facilities.get(fac_id, {}).get("produces", ""))
+
+
+func _projects_key_for(s: Dictionary) -> String:
+	var parts: Array = []
+	for p in s.get("planets", []):
+		if not p.has("pending"):
+			continue
+		var pend: Dictionary = p["pending"]
+		parts.append(
+			"%s:%s:%s" % [String(p.get("id", "")), String(pend["facility"]), str(pend["seq"])]
+		)
+	return ",".join(parts)
+
+
+func _rebuild_projects(s: Dictionary) -> void:
+	_project_rows.clear()
+	_projects_content.add_child(_label("CONSTRUCTION PROJECTS:"))
+	var any := false
+	for p in s.get("planets", []):
+		if not p.has("pending"):
+			continue
+		any = true
+		var pend: Dictionary = p["pending"]
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 4)
+		_projects_content.add_child(box)
+		var title := _label("")
+		box.add_child(title)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 12.0
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_child(bar)
+		var status := _label("")
+		box.add_child(status)
+		(
+			_project_rows
+			. append(
+				{
+					"planet_id": String(p.get("id", "")),
+					"facility": String(pend["facility"]),
+					"title": title,
+					"bar": bar,
+					"status": status,
+				}
+			)
+		)
+	if not any:
+		_projects_content.add_child(_label("NO ACTIVE SITES. CAPACITY REMAINS UNMONETIZED."))
+
+
+func _refresh_projects() -> void:
+	var s: Dictionary = economy.systems[system_id]
+	var key := _projects_key_for(s)
+	if key != _projects_key:
+		_projects_key = key
+		_clear(_projects_content)
+		_rebuild_projects(s)
+		layout_changed.emit()
+	for entry in _project_rows:
+		_update_project_row(entry, s)
+
+
+func _update_project_row(entry: Dictionary, s: Dictionary) -> void:
+	var p := _find_planet(s, String(entry["planet_id"]))
+	if p.is_empty() or not p.has("pending"):
+		return
+	var pend: Dictionary = p["pending"]
+	var required := maxf(float(pend["required"]), 0.000001)
+	var absorbed := clampf(float(pend["absorbed"]), 0.0, required)
+	var percent := int(100.0 * absorbed / required)
+	var title: Label = entry["title"]
+	title.text = (
+		"%s / %s. %d%% ABSORBED."
+		% [
+			String(p.get("name", entry["planet_id"])).to_upper(),
+			String(entry["facility"]).to_upper(),
+			percent,
+		]
+	)
+	var bar: ProgressBar = entry["bar"]
+	bar.max_value = required
+	bar.value = absorbed
+	var empty_stock := float(s["stock"].get(String(pend["resource"]), 0.0)) <= 0.0
+	var status: Label = entry["status"]
+	status.text = "STALLED. DEPOT EMPTY." if empty_stock else "ABSORBING FROM DEPOT."
 
 
 func _find_planet(s: Dictionary, planet_id: String) -> Dictionary:

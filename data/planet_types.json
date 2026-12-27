@@ -1,5 +1,5 @@
 {
-	"mineral": { "name": "Mineral", "modifiers": { "mine": 3.0 } },
-	"agri": { "name": "Agri", "modifiers": { "farm": 3.0 } },
-	"barren": { "name": "Barren", "modifiers": {} }
+	"mineral": { "name": "Mineral", "modifiers": { "mine": 3.0, "solar_farm": 1.0 } },
+	"agri": { "name": "Agri", "modifiers": { "farm": 3.0, "solar_farm": 1.0 } },
+	"barren": { "name": "Barren", "modifiers": { "solar_farm": 3.0 } }
 }

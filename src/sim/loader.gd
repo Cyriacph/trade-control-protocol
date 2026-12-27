@@ -18,9 +18,15 @@ static func load_json(path: String) -> Dictionary:
 
 static func validate_world(data: Dictionary) -> void:
 	for s in data.get("systems", []):
-		for key in ["id", "name", "pos", "planets"]:
+		for key in ["id", "name", "pos", "planets", "depot_cap"]:
 			if not s.has(key):
 				push_error("Data: system missing '%s' in %s" % [key, str(s.get("name", s))])
+		if s.has("demand"):
+			push_error(
+				"Data: standing demand was removed; use contracts: %s" % str(s.get("name", s))
+			)
+		if float(s.get("depot_cap", 0.0)) <= 0.0:
+			push_error("Data: system depot_cap must be positive: %s" % str(s.get("name", s)))
 		if s.get("pos", []).size() != 2:
 			push_error("Data: system pos must be [x, y]: %s" % str(s.get("name", s)))
 		for p in s.get("planets", []):
@@ -37,3 +43,24 @@ static func validate_ships(data: Dictionary) -> void:
 		for key in ["cost", "capacity", "speed"]:
 			if not data[type_id].has(key):
 				push_error("Data: ship type '%s' missing '%s'" % [type_id, key])
+
+
+static func validate_contracts(data: Dictionary) -> bool:
+	## Contract rules are content, not code defaults. Invalid data disables
+	## generation after a loud error instead of inventing balance values.
+	var valid := true
+	for key in ["reward_per_unit", "base_units", "open_contracts", "regen_seconds", "max_active"]:
+		if not data.has(key):
+			push_error("Data: contracts missing '%s'" % key)
+			valid = false
+	if not valid:
+		return false
+	for key in ["reward_per_unit", "base_units", "regen_seconds"]:
+		if float(data[key]) <= 0.0:
+			push_error("Data: contracts '%s' must be positive" % key)
+			valid = false
+	for key in ["open_contracts", "max_active"]:
+		if int(data[key]) <= 0:
+			push_error("Data: contracts '%s' must be positive" % key)
+			valid = false
+	return valid

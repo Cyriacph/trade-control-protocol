@@ -26,12 +26,13 @@ Desktop-first (Godot 4), Steam someday.
 - Endgame antagonist: the expansion of space. Answered by density and gates.
 
 ## Systems
-- Economy (macro): systems are the graph nodes, each with a position, a demand
-  table, and planets that are facility slots. A facility's output is its base
-  rate times the host planet type's modifier (mine on mineral, farm on agri).
-  Ships carry stock along routes between systems and sell at systems whose
-  demand includes the cargo; back-haul loading on the return leg. Planet
-  levels grow with deliveries; growth creates demand.
+- Economy (macro): systems are the graph nodes, each with a position, a
+  per-resource depot cap, and planets that are facility slots. A facility's
+  output is its base rate times the host planet type's modifier (mine on
+  mineral, farm on agri). Ships carry stock along routes between systems.
+  Matching contract unloads advance the contract and bypass stock; all other
+  unloads enter capped destination stock. Back-haul loading uses the same
+  contract-first rule.
 - Fog of war: the map renders only where charted. Scouts are ships that chart
   corridors (lines, not discs). Light-lag: distant telemetry arrives late.
 - Scanner tiers gate fog strata; built from exotic resources (a separate resource
@@ -51,17 +52,29 @@ Desktop-first (Godot 4), Steam someday.
 Three entries, one law. Ownership is the whole interface: the top bar shows
 owned things only.
 
-- CREDITS: the only global resource. Earned only by satisfying demand; the
-  only currency for building and investing. One global number.
+- CREDITS: the only global resource, paid by completed contracts and owned
+  generation; the only currency for building and investing. One global number.
 - ASSETS: ships and facilities, bought with credits. The engines of production
   and motion — you own what moves and what makes.
-- CUSTODY: commodities held in system depots, never owned. Converted to
-  credits on delivery to demand. Everything else is spatial.
+- CUSTODY: commodities held in system depots, never owned. Matching contract
+  unloads bypass stock; other unloads enter capped depots. Everything else is
+  spatial.
 
 Law: "You own what moves and what makes; you never own what is made."
 
 Building conditions: credits (order fee) + free slot + depot stock of the
 build resource.
+
+## Payment
+
+Credits come from completed contracts and owned generation. Standing demand is gone. Contracts are the Client's voice, delivered as paperwork.
+
+Open offers name a resource, units, destination, and fixed reward. Version 1
+has no deadlines and allows one active contract. Open offers replenish on the
+data-driven regeneration cadence; completion pays the reward and generates a
+replacement. Matching unloads reduce remaining units and never enter stock.
+Solar farms add their data-driven `credit_rate`, scaled by planet type, directly
+to credits each tick.
 
 ## Projects
 
@@ -71,21 +84,23 @@ units/s — data/facilities.json) from the system depot until the facility
 completes. Credits are the fee; the depot pays the physical cost. A site
 whose depot runs dry stalls: progress freezes, no error is raised, the
 progress bar turns ALERT red. Every unit of ore a site absorbs is a unit a
-ship could have sold instead — the sell-or-build tension is the core loop.
+ship could have delivered against a contract instead — the contract-or-build
+tension is the core loop.
 Ore is the v1 construction commodity; proper construction commodities
 (alloy etc.) arrive with the refinery era.
 
 ## Demo scope (current milestone)
 Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
-on their planets, ships hauling both directions, credits accruing. Ultraviolet-void
-map with CRT overlay, plus a greybox UI shell built in code (layout v4,
-Stellaris structure, decisions #044/#045): full-width 40px macro graph bar
-(MENU, credits + income estimate, fleet ships, systems, routes), a left menu rail
-with flyout submenus (SYSTEMS / FLEET / ECONOMY — systems list, fleet management,
-credits graph + delivered; commodity detail stays in system popups), and a disabled
-NEW ROUTE placeholder until route drawing exists. Clicking a system opens a closable floating management
-popup (depot stock, production, demand, planets, facility usage, slots, build
-buttons). Temporary menus overlay the map, and a MENU popup holds CRT,
-fullscreen, and quit. The right side is reserved for the system info panel.
-Facility building is live: spend credits on planet slots, output scales with
-planet-type modifiers. Next: dock queues and functional route drawing.
+on their planets, ships hauling both directions, contract and solar credits
+accruing. Ultraviolet-void map with CRT overlay and no floating node glyph row,
+plus a greybox UI shell built in code (layout v4, decisions #044/#045/#048):
+full-width 40px macro graph bar (MENU, credits + income estimate, fleet ships,
+systems, routes), and a left menu rail with flyout submenus (SYSTEMS / FLEET /
+ECONOMY / CONTRACTS — systems list, fleet management, credit metrics, and
+contract offers/active progress). NEW ROUTE remains disabled until route
+drawing exists. Clicking a system opens a closable floating panel with STOCK,
+PRODUCTION (default), and PROJECTS tabs: depot rows, planet slots and build
+buttons including SOLAR FARM, and live construction progress/stall state.
+Temporary menus overlay the map, and a MENU popup holds CRT, fullscreen, and
+quit. The right side is reserved for the system info panel. Next: dock queues
+and functional route drawing.

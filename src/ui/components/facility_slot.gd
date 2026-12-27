@@ -118,7 +118,7 @@ func _draw() -> void:
 
 
 func _glyph_points(center: Vector2) -> PackedVector2Array:
-	## Same shapes as the map (ore = diamond, food = hexagon), hollow.
+	## Panel resource shapes (ore = diamond, food = hexagon), hollow.
 	var pts := PackedVector2Array()
 	if build_resource == "ore":
 		pts = PackedVector2Array(

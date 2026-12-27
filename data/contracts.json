@@ -1,0 +1,7 @@
+{
+	"reward_per_unit": 5.0,
+	"base_units": 50.0,
+	"open_contracts": 3,
+	"regen_seconds": 45.0,
+	"max_active": 1
+}
