@@ -1,15 +1,15 @@
 class_name UIShell
 extends CanvasLayer
-## Interface shell (greybox law, decisions #038; layout v4, #044):
+## Interface shell (greybox law, decisions #038; layout v4, #044/#047):
 ## default engine theme everywhere — no custom styleboxes, fonts,
 ## colors, or custom tooltips (native tooltips carry the deadpan voice).
 ## Stellaris-style structure: full-width 40px resource bar; left menu
-## rail with submenu flyouts; floating, closable system management popup
-## on selection; persistent issue log 380x160 bottom-right. Temporary
-## menus overlay the map instead of reserving map space. Layer 120 above
-## the CRT overlay (100). Explicit rects re-fit on resize (#021); the map
-## center is derived from the permanent shell metrics (#037). The sim
-## never pauses for any of this.
+## rail with submenu flyouts; the right side is the floating, closable
+## system info panel only, visible on selection. Temporary menus overlay
+## the map instead of reserving map space. Layer 120 above the CRT
+## overlay (100). Explicit rects re-fit on resize (#021); the map center
+## is derived from the permanent shell metrics (#037). The sim never
+## pauses for any of this.
 
 signal system_selected(system_id: String)
 signal crt_toggled(on: bool)
@@ -24,8 +24,6 @@ const SIDEBAR_Y := 48.0
 const SYSTEM_PANEL_W := 380.0
 const SYSTEM_PANEL_Y := 72.0
 const RIGHT_X_MARGIN := 388.0  # right column x = viewport width - 388
-const ISSUE_LOG_W := 380.0
-const ISSUE_LOG_H := 160.0
 const EDGE := 8.0
 const GAP := 8.0
 
@@ -36,7 +34,6 @@ var root: Control
 var top_bar: TopBar
 var sidebar: Sidebar
 var system_panel: SystemPanel
-var issue_log: IssueLog
 var menu: MenuPopup
 var _panel_scene: PackedScene
 
@@ -77,9 +74,6 @@ func _build() -> void:
 	root.add_child(system_panel)
 	system_panel.build_requested.connect(_on_build_requested)
 	system_panel.close_requested.connect(_on_system_close)
-	issue_log = IssueLog.new()
-	issue_log.economy = economy
-	root.add_child(issue_log)
 	menu = MenuPopup.new()
 	root.add_child(menu)
 	menu.crt_toggled.connect(func(on: bool) -> void: crt_toggled.emit(on))
@@ -98,15 +92,10 @@ func _load_panel_scene() -> PackedScene:
 func _on_build_requested(planet_id: String, facility_name: String) -> void:
 	## Components emit upward; the shell wires to the economy's project
 	## API (decisions #040): credits are the order fee, the site absorbs
-	## depot stock over time. The UI never mutates economy state. An
-	## unaffordable attempt leaves no state trace, so the issue log is
-	## told here, at the moment of the attempt.
+	## depot stock over time. The UI never mutates economy state.
+	## Rejected orders leave the UI unchanged for now.
 	if system_panel.system_id == "":
 		return
-	var fd: Dictionary = economy.facilities.get(facility_name, {})
-	var cost := BigNum.from(float(fd.get("cost", 0.0)))
-	if not economy.can_afford(cost):
-		issue_log.log_insufficient_credits("BUILD ORDER DECLINED. INSUFFICIENT CREDITS.")
 	if economy.start_project(system_panel.system_id, planet_id, facility_name):
 		system_panel.refresh()
 		_layout()
@@ -114,13 +103,8 @@ func _on_build_requested(planet_id: String, facility_name: String) -> void:
 
 func _on_ship_buy_requested(from_id: String, to_id: String) -> void:
 	## ADD SHIP rows emit upward; the shell wires to the economy. The
-	## sidebar re-reads fleet state on its own frame tick. Unaffordable
-	## attempts are reported to the issue log at the moment of attempt.
-	var type_id := economy.default_ship_type()
-	var sd: Dictionary = economy.ship_types.get(type_id, {})
-	var cost := BigNum.from(float(sd.get("cost", 0.0)))
-	if type_id != "" and not economy.can_afford(cost):
-		issue_log.log_insufficient_credits("SHIP ORDER DECLINED. INSUFFICIENT CREDITS.")
+	## sidebar re-reads fleet state on its own frame tick. Rejected
+	## orders leave the UI unchanged for now.
 	economy.buy_ship(from_id, to_id)
 
 
@@ -133,13 +117,11 @@ func _layout() -> void:
 	sidebar.position = Vector2(SIDEBAR_X, SIDEBAR_Y)
 	sidebar.size = Vector2(sidebar.preferred_width(), maxf(120.0, vp.y - SIDEBAR_Y - EDGE))
 	sidebar.fit_layout()
-	# Floating system management popup, capped above the persistent log.
+	# Right side: the system info panel only, capped at the bottom edge.
 	system_panel.position = Vector2(vp.x - RIGHT_X_MARGIN, SYSTEM_PANEL_Y)
-	var panel_cap := vp.y - EDGE - ISSUE_LOG_H - GAP - SYSTEM_PANEL_Y
+	var panel_cap := vp.y - EDGE - SYSTEM_PANEL_Y
 	var panel_h := system_panel.get_combined_minimum_size().y + system_panel.content_height()
 	system_panel.size = Vector2(SYSTEM_PANEL_W, clampf(panel_h, 120.0, maxf(panel_cap, 120.0)))
-	issue_log.position = Vector2(vp.x - RIGHT_X_MARGIN, vp.y - EDGE - ISSUE_LOG_H)
-	issue_log.size = Vector2(ISSUE_LOG_W, ISSUE_LOG_H)
 	menu.position = Vector2(EDGE, TOP_BAR_H + 4.0)
 	menu.size = Vector2(340.0, 230.0)
 	layout_refit.emit()

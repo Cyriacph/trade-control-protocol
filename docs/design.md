@@ -85,8 +85,7 @@ with flyout submenus (SYSTEMS / FLEET / ECONOMY — systems list, fleet manageme
 credits graph + delivered; commodity detail stays in system popups), and a disabled
 NEW ROUTE placeholder until route drawing exists. Clicking a system opens a closable floating management
 popup (depot stock, production, demand, planets, facility usage, slots, build
-buttons). Temporary menus overlay the map; a persistent issue log remains
-bottom-right (UI-detected events: purchases, orders, construction completion,
-stalls, declined orders), and a MENU popup holds CRT, fullscreen, and quit.
+buttons). Temporary menus overlay the map, and a MENU popup holds CRT,
+fullscreen, and quit. The right side is reserved for the system info panel.
 Facility building is live: spend credits on planet slots, output scales with
 planet-type modifiers. Next: dock queues and functional route drawing.
