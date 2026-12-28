@@ -65,6 +65,22 @@ Law: "You own what moves and what makes; you never own what is made."
 Building conditions: credits (order fee) + free slot + depot stock of the
 build resource.
 
+## The Network
+
+Routes are player-drawn pairs bought with credits; distance sets both cost and
+travel time; geography is throughput. The constant-leg abstraction is superseded.
+The Euler–Dijkstra corridor and its two starter ships are inherited. Every new
+corridor is created through the selected system's CONNECT tab, starts with zero
+ships, and requires an ADD SHIP purchase before it can haul. Route cost is
+`max(min_cost, cost_per_px * px_distance)` from data/routes.json; hull speed is
+px/s from data/ships.json, so one-way leg time is `px_distance / speed`.
+
+Five systems form the current graph. Euler, Knuth, and Noether produce ore;
+Dijkstra and Turing produce food. Contract offers target resources a destination
+does not produce; standing demand remains removed. The map draws the runtime
+route list, and FLEET lists every route with its length, ship count, and ADD SHIP
+control, including corridors that do not yet have ships.
+
 ## Payment
 
 Credits come from completed contracts and owned generation. Standing demand is gone. Contracts are the Client's voice, delivered as paperwork.
@@ -90,17 +106,19 @@ Ore is the v1 construction commodity; proper construction commodities
 (alloy etc.) arrive with the refinery era.
 
 ## Demo scope (current milestone)
-Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
-on their planets, ships hauling both directions, contract and solar credits
-accruing. Ultraviolet-void map with CRT overlay and no floating node glyph row,
-plus a greybox UI shell built in code (layout v4, decisions #044/#045/#048):
-full-width 40px macro graph bar (MENU, credits + income estimate, fleet ships,
-systems, routes), and a left menu rail with flyout submenus (SYSTEMS / FLEET /
-ECONOMY / CONTRACTS — systems list, fleet management, credit metrics, and
-contract offers/active progress). NEW ROUTE remains disabled until route
-drawing exists. Clicking a system opens a closable floating panel with STOCK,
-PRODUCTION (default), and PROJECTS tabs: depot rows, planet slots and build
-buttons including SOLAR FARM, and live construction progress/stall state.
-Temporary menus overlay the map, and a MENU popup holds CRT, fullscreen, and
-quit. The right side is reserved for the system info panel. Next: dock queues
-and functional route drawing.
+Five systems (Euler/Knuth/Noether ore; Dijkstra/Turing food) with facility slots,
+one inherited Euler–Dijkstra route and two starter ships, player-bought runtime
+routes, distance-proportional travel, contract and solar credits accruing. The
+map has no floating node glyph row. The greybox UI shell (layout v4, decisions
+#044/#045/#048/#049) keeps the full-width 40px macro graph bar (MENU, credits +
+income estimate, fleet ships, systems, routes) and left menu rail with flyout
+submenus (SYSTEMS / FLEET / ECONOMY / CONTRACTS). FLEET shows every runtime
+route, its px length, ship count, and ADD SHIP button. NEW ROUTE opens the
+selected system's CONNECT tab.
+
+Clicking a system opens a closable floating panel with STOCK, PRODUCTION
+(default), PROJECTS, and CONNECT tabs: depot rows, planet slots and build buttons
+including SOLAR FARM, live construction progress/stall state, and corridor
+surveys with data-driven fees. Temporary menus overlay the map, and a MENU popup
+holds CRT, fullscreen, and quit. The right side is reserved for the system info
+panel. Next: dock queues. Contracts are already current under payment v2.

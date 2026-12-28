@@ -2,51 +2,62 @@
 
 [ext_resource type="Script" path="res://src/ui/components/system_panel.gd" id="1_01xcq"]
 
-[node name="SystemPanel" type="PanelContainer" unique_id=1396056047]
+[node name="SystemPanel" type="PanelContainer" unique_id=443751324]
 script = ExtResource("1_01xcq")
 
-[node name="Layout" type="VBoxContainer" parent="." unique_id=257997525]
+[node name="Layout" type="VBoxContainer" parent="." unique_id=305989710]
 layout_mode = 2
 
-[node name="Header" type="HBoxContainer" parent="Layout" unique_id=1073566983]
+[node name="Header" type="HBoxContainer" parent="Layout" unique_id=74285456]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="Tabs" type="TabContainer" parent="Layout" unique_id=1460848822]
+[node name="Tabs" type="TabContainer" parent="Layout" unique_id=133835111]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 current_tab = 0
 
-[node name="STOCK" type="ScrollContainer" parent="Layout/Tabs" unique_id=1242512234]
+[node name="STOCK" type="ScrollContainer" parent="Layout/Tabs" unique_id=947206349]
 visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
 metadata/_tab_index = 0
 
-[node name="StockContent" type="VBoxContainer" parent="Layout/Tabs/STOCK" unique_id=1904143526]
+[node name="StockContent" type="VBoxContainer" parent="Layout/Tabs/STOCK" unique_id=1576981748]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="PRODUCTION" type="ScrollContainer" parent="Layout/Tabs" unique_id=1747905801]
+[node name="PRODUCTION" type="ScrollContainer" parent="Layout/Tabs" unique_id=1879190921]
 visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
 metadata/_tab_index = 1
 
-[node name="ProductionContent" type="VBoxContainer" parent="Layout/Tabs/PRODUCTION" unique_id=260308783]
+[node name="ProductionContent" type="VBoxContainer" parent="Layout/Tabs/PRODUCTION" unique_id=2116501598]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="PROJECTS" type="ScrollContainer" parent="Layout/Tabs" unique_id=1254753980]
+[node name="PROJECTS" type="ScrollContainer" parent="Layout/Tabs" unique_id=373648405]
 visible = false
 layout_mode = 2
 horizontal_scroll_mode = 0
 metadata/_tab_index = 2
 
-[node name="ProjectsContent" type="VBoxContainer" parent="Layout/Tabs/PROJECTS" unique_id=394205269]
+[node name="ProjectsContent" type="VBoxContainer" parent="Layout/Tabs/PROJECTS" unique_id=39124428]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CONNECT" type="ScrollContainer" parent="Layout/Tabs" unique_id=242488515]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 3
+
+[node name="ConnectContent" type="VBoxContainer" parent="Layout/Tabs/CONNECT" unique_id=2090976131]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3

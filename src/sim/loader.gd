@@ -64,3 +64,22 @@ static func validate_contracts(data: Dictionary) -> bool:
 			push_error("Data: contracts '%s' must be positive" % key)
 			valid = false
 	return valid
+
+
+static func validate_routes(data: Dictionary) -> bool:
+	## Route prices are content too. Invalid rules disable player route
+	## creation after a loud error; inherited corridors remain readable.
+	var valid := true
+	for key in ["cost_per_px", "min_cost"]:
+		if not data.has(key):
+			push_error("Data: routes missing '%s'" % key)
+			valid = false
+	if not valid:
+		return false
+	if float(data["cost_per_px"]) <= 0.0:
+		push_error("Data: routes 'cost_per_px' must be positive")
+		valid = false
+	if float(data["min_cost"]) < 0.0:
+		push_error("Data: routes 'min_cost' must not be negative")
+		valid = false
+	return valid

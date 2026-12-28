@@ -20,6 +20,36 @@
 				{ "id": "dijkstra-b", "name": "Dijkstra b", "type": "agri", "slots": 2, "facilities": ["farm"] },
 				{ "id": "dijkstra-c", "name": "Dijkstra c", "type": "barren", "slots": 2, "facilities": [] }
 			]
+		},
+		{
+			"id": "knuth",
+			"name": "Knuth",
+			"pos": [-430, -230],
+			"depot_cap": 200.0,
+			"planets": [
+				{ "id": "knuth-b", "name": "Knuth b", "type": "mineral", "slots": 2, "facilities": ["mine"] },
+				{ "id": "knuth-c", "name": "Knuth c", "type": "barren", "slots": 2, "facilities": [] }
+			]
+		},
+		{
+			"id": "turing",
+			"name": "Turing",
+			"pos": [0, -270],
+			"depot_cap": 200.0,
+			"planets": [
+				{ "id": "turing-b", "name": "Turing b", "type": "agri", "slots": 2, "facilities": ["farm"] },
+				{ "id": "turing-c", "name": "Turing c", "type": "mineral", "slots": 2, "facilities": [] }
+			]
+		},
+		{
+			"id": "noether",
+			"name": "Noether",
+			"pos": [410, 230],
+			"depot_cap": 200.0,
+			"planets": [
+				{ "id": "noether-b", "name": "Noether b", "type": "mineral", "slots": 2, "facilities": ["mine"] },
+				{ "id": "noether-c", "name": "Noether c", "type": "agri", "slots": 2, "facilities": [] }
+			]
 		}
 	],
 	"routes": [["euler", "dijkstra"]]

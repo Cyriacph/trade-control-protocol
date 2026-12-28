@@ -19,3 +19,4 @@ text before the player has hit it as a mechanic.
 | Facility placement on planet types (slots, modifiers) | comparative advantage, allocation under limited slots | never |
 | Construction consumes shipped resources | allocation, opportunity cost | when the player's first site stalls |
 | Contracts are the only commodity-to-credit path | commitment, route purpose | when the player declines a contract |
+| Distance is money | geography, route investment | when the player takes the long way for a reason. |

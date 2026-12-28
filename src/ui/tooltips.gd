@@ -138,7 +138,8 @@ static func ship_type(economy: Economy, type_id: String) -> String:
 static func route(economy: Economy, from_id: String, to_id: String, count: int) -> String:
 	var a := String(economy.systems.get(from_id, {}).get("name", from_id)).to_upper()
 	var b := String(economy.systems.get(to_id, {}).get("name", to_id)).to_upper()
-	return "%s <-> %s. %d ships assigned." % [a, b, count]
+	var distance := economy.route_distance(from_id, to_id)
+	return "%s <-> %s. Length %s px. %d ships assigned." % [a, b, num(distance), count]
 
 
 static func ship(economy: Economy, s: Dictionary) -> String:

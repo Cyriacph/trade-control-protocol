@@ -49,6 +49,7 @@ func _gen_system_panel() -> bool:
 	_add_panel_tab(tabs, root, "STOCK", "StockContent")
 	_add_panel_tab(tabs, root, "PRODUCTION", "ProductionContent")
 	_add_panel_tab(tabs, root, "PROJECTS", "ProjectsContent")
+	_add_panel_tab(tabs, root, "CONNECT", "ConnectContent")
 	tabs.current_tab = 1  # PRODUCTION is the default tab.
 	return _save(root, SYSTEM_PANEL_SCENE)
 

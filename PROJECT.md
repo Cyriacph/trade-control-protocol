@@ -47,19 +47,21 @@ algorithms — never founders, CEOs, or capital).
 
 ## Current state
 
-v0.0.1 — macro home-system slice: two systems (Euler, Dijkstra) linked by one
-route, facility slots on planets (mine on mineral, farm on agri), ships
-hauling ore and food both directions, BigNum credits accruing, retro-terminal
+v0.0.1 — network slice: five systems (Euler, Dijkstra, Knuth, Turing, Noether),
+an inherited Euler–Dijkstra corridor with two starter ships, player-bought
+runtime routes, distance-based route fees and ship legs, facility slots on
+planets, contracts and solar credit generation, BigNum credits, retro-terminal
 HUD and map, CRT overlay on F1.
 
 ## Roadmap
 
 Done: facility construction projects (sites absorb depot stock, credits are
-the order fee) and buy-ship (shuttles purchasable per route from
-data/ships.json).
+the order fee), buy-ship (shuttles purchasable per existing route from
+data/ships.json), payment v2 (contracts, solar farms, depot caps), and network
+v1 (five systems, player-created routes, distance-proportional cost and travel).
 
-- Dock queues
-- Third system + route drawing
+Next: dock queues. Contracts are already in the current baseline under payment
+v2; future contract expansion is unscheduled.
 
 ## Definition of done
 

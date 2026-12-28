@@ -67,6 +67,7 @@ func _build() -> void:
 	sidebar.system_selected.connect(func(id: String) -> void: system_selected.emit(id))
 	sidebar.ship_buy_requested.connect(_on_ship_buy_requested)
 	sidebar.contract_accept_requested.connect(_on_contract_accept_requested)
+	sidebar.connect_requested.connect(_on_connect_requested)
 	# Scene component pilot (#038): the system popup comes from its
 	# .tscn (produced by components/generate_components.gd), not from
 	# code-built nodes.
@@ -74,6 +75,7 @@ func _build() -> void:
 	system_panel.economy = economy
 	root.add_child(system_panel)
 	system_panel.build_requested.connect(_on_build_requested)
+	system_panel.route_create_requested.connect(_on_route_create_requested)
 	system_panel.close_requested.connect(_on_system_close)
 	system_panel.layout_changed.connect(_layout)
 	menu = MenuPopup.new()
@@ -113,6 +115,23 @@ func _on_ship_buy_requested(from_id: String, to_id: String) -> void:
 func _on_contract_accept_requested(contract_id: String) -> void:
 	## Contract buttons emit upward; only the economy changes contract state.
 	economy.accept_contract(contract_id)
+
+
+func _on_route_create_requested(from_id: String, to_id: String) -> void:
+	## CONNECT emits upward; the sim validates and prices the corridor.
+	if economy.create_route(from_id, to_id):
+		system_panel.refresh()
+		_layout()
+
+
+func _on_connect_requested(system_id: String) -> void:
+	## Sidebar NEW ROUTE opens the selected system's CONNECT tab.
+	if not economy.systems.has(system_id):
+		return
+	show_system(system_id)
+	system_selected.emit(system_id)
+	system_panel.show_connect()
+	_layout()
 
 
 func _layout() -> void:

@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://src/ui/components/facility_slot.gd" id="1_a2hjl"]
 
-[node name="FacilitySlot" type="Button" unique_id=1540674808]
+[node name="FacilitySlot" type="Button" unique_id=716563528]
 script = ExtResource("1_a2hjl")

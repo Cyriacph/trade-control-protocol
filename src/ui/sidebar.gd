@@ -2,8 +2,8 @@ class_name Sidebar
 extends Control
 ## Left menu rail and submenu flyout (layout v4, decisions #044/#046):
 ## Stellaris-style structure under the greybox law. The rail holds the
-## submenu buttons, including a disabled NEW ROUTE placeholder because
-## the economy has no route-creation API. SYSTEMS and FLEET show macro
+## submenu buttons; NEW ROUTE opens the selected system's CONNECT tab.
+## SYSTEMS and FLEET show macro
 ## graph content; ECONOMY shows credit metrics only. Commodity stock and
 ## production stay in the selected system popup, not in macro ownership
 ## views. Default engine theme only; the shell owns position and height,
@@ -13,6 +13,7 @@ extends Control
 signal system_selected(system_id: String)
 signal ship_buy_requested(from_id: String, to_id: String)
 signal contract_accept_requested(contract_id: String)
+signal connect_requested(system_id: String)
 
 const RAIL_W := 112.0
 const FLYOUT_W := 280.0
@@ -26,6 +27,8 @@ var graph: CreditsGraph
 var delivered_label: Label
 var rail: PanelContainer
 var flyout: PanelContainer
+var new_route_button: Button
+var _selected_system := ""
 var _tabs: TabContainer
 var _flyout_title: Label
 var _rail_buttons: Array = []
@@ -76,44 +79,44 @@ class SystemRow:
 
 
 class RouteRow:
-	extends HBoxContainer
-	## One route in the FLEET flyout: route name, ship count, and an
-	## ADD SHIP button. Default theme only; the button's cost and tooltip
-	## come from data/ships.json via the economy.
+	extends VBoxContainer
+	## One runtime route in FLEET, including zero-ship corridors: name,
+	## px length, ship count, and ADD SHIP. Default theme only.
 	signal add_ship_pressed(from_id: String, to_id: String)
 
 	var from_id := ""
 	var to_id := ""
-	var _count_label: Label
+	var _details_label: Label
 	var _add_button: Button
 
 	func _init(p_from: String, p_to: String, route_text: String) -> void:
 		from_id = p_from
 		to_id = p_to
-		custom_minimum_size.y = ROW_H
-		add_theme_constant_override("separation", 6)
+		custom_minimum_size.y = ROW_H * 3.0
+		add_theme_constant_override("separation", 4)
 		var route_label := Label.new()
 		route_label.text = route_text
-		route_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		route_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(route_label)
-		_count_label = Label.new()
-		_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_count_label)
+		_details_label = Label.new()
+		_details_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_details_label)
 		_add_button = Button.new()
 		_add_button.pressed.connect(func() -> void: add_ship_pressed.emit(from_id, to_id))
 		add_child(_add_button)
 
 	func update_row(economy: Economy, count: int) -> void:
-		_count_label.text = "x%d" % count
+		var distance := economy.route_distance(from_id, to_id)
+		_details_label.text = "LENGTH %s PX / SHIPS %d" % [Tooltips.num(distance), count]
 		tooltip_text = Tooltips.route(economy, from_id, to_id, count)
 		var type_id := economy.default_ship_type()
 		var sd: Dictionary = economy.ship_types.get(type_id, {})
 		var cost := BigNum.from(float(sd.get("cost", 0.0)))
 		_add_button.text = "ADD SHIP CR %s" % Tooltips.num(float(sd.get("cost", 0.0)))
 		_add_button.tooltip_text = Tooltips.ship_type(economy, type_id)
-		_add_button.disabled = type_id == "" or not economy.can_afford(cost)
+		_add_button.disabled = (
+			type_id == "" or not economy.has_route(from_id, to_id) or not economy.can_afford(cost)
+		)
 
 
 func _ready() -> void:
@@ -145,12 +148,13 @@ func _build_rail() -> void:
 		"ECONOMY", "ECONOMY. Credits history and deliveries. Local stock lives in system popups.", 2
 	)
 	_add_rail_button("CONTRACTS", "CONTRACTS. The Client's paperwork. Delivery optional.", 3)
-	var route_button := Button.new()
-	route_button.name = "NewRouteButton"
-	route_button.text = "NEW ROUTE"
-	route_button.disabled = true
-	route_button.tooltip_text = "NEW ROUTE. Route drawing is not commissioned."
-	col.add_child(route_button)
+	new_route_button = Button.new()
+	new_route_button.name = "NewRouteButton"
+	new_route_button.text = "NEW ROUTE"
+	new_route_button.disabled = true
+	new_route_button.tooltip_text = "NEW ROUTE. Select a system first."
+	new_route_button.pressed.connect(_on_new_route)
+	col.add_child(new_route_button)
 
 
 func _add_rail_button(text: String, tip: String, tab_index: int) -> void:
@@ -214,7 +218,7 @@ func _build_fleet_tab() -> void:
 	_fleet_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fleet_box.add_theme_constant_override("separation", 2)
 	scroll.add_child(_fleet_box)
-	_rebuild_fleet(_group_ships())
+	_rebuild_fleet(_fleet_groups())
 
 
 func _build_economy_tab() -> void:
@@ -424,7 +428,7 @@ func _current_content_height() -> float:
 func _process(_delta: float) -> void:
 	if economy == null:
 		return
-	var groups := _group_ships()
+	var groups := _fleet_groups()
 	if not _same_groups(groups, _route_rows):
 		_rebuild_fleet(groups)
 	for key in _route_rows:
@@ -436,21 +440,38 @@ func _process(_delta: float) -> void:
 
 
 func set_selected(id: String) -> void:
+	_selected_system = id
 	for rid in _system_rows:
 		_system_rows[rid].set_selected(String(rid) == id)
+	new_route_button.disabled = id == ""
+	new_route_button.tooltip_text = (
+		"NEW ROUTE. Open corridor surveys for %s." % id.to_upper()
+		if id != ""
+		else "NEW ROUTE. Select a system first."
+	)
 
 
-func _group_ships() -> Dictionary:
-	## Ships swap from/to on every arrival, so a route's identity is the
-	## undirected pair (sorted ids); display orientation is first-seen.
+func _on_new_route() -> void:
+	if _selected_system != "":
+		connect_requested.emit(_selected_system)
+
+
+func _fleet_groups() -> Dictionary:
+	## Every runtime route gets a row, even with zero ships. Ships swap
+	## from/to on arrival, so route identity is the sorted undirected pair.
 	var groups := {}
+	for r in economy.routes:
+		var a := String(r[0])
+		var b := String(r[1])
+		var key := "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
+		if not groups.has(key):
+			groups[key] = {"from": a, "to": b, "count": 0}
 	for s in economy.ships:
 		var a := String(s["from"])
 		var b := String(s["to"])
 		var key := "%s|%s" % [a, b] if a < b else "%s|%s" % [b, a]
-		if not groups.has(key):
-			groups[key] = {"from": a, "to": b, "count": 0}
-		groups[key]["count"] = int(groups[key]["count"]) + 1
+		if groups.has(key):
+			groups[key]["count"] = int(groups[key]["count"]) + 1
 	return groups
 
 

@@ -2,17 +2,20 @@ class_name SystemPanel
 extends PanelContainer
 ## Scene component: tabbed floating system info panel (greybox law).
 ## STOCK shows local depot rows, PRODUCTION keeps the existing planet
-## slots and build buttons, and PROJECTS shows live construction sites.
+## slots and build buttons, PROJECTS shows live construction sites, and
+## CONNECT lists player-bought corridors to every other system.
 ## PRODUCTION is the default tab. The scene skeleton is produced only by
 ## generate_components.gd; dynamic content is built here from sim state.
 ## FacilitySlot wiring is unchanged: slot -> panel -> shell -> economy.
 
 signal build_requested(planet_id: String, facility_name: String)
+signal route_create_requested(from_id: String, to_id: String)
 signal close_requested
 signal layout_changed
 
 const SLOT_SCENE_PATH := "res://src/ui/components/facility_slot.tscn"
 const PRODUCTION_TAB := 1
+const CONNECT_TAB := 3
 
 @export var system_id: String = "":
 	set(v):
@@ -27,6 +30,7 @@ var _build_buttons: Array = []
 var _usage_labels: Array = []
 var _stock_rows: Array = []
 var _project_rows: Array = []
+var _connect_rows: Array = []
 var _projects_key := ""
 
 @onready var _header: HBoxContainer = %Header
@@ -34,6 +38,7 @@ var _projects_key := ""
 @onready var _stock_content: VBoxContainer = %StockContent
 @onready var _production_content: VBoxContainer = %ProductionContent
 @onready var _projects_content: VBoxContainer = %ProjectsContent
+@onready var _connect_content: VBoxContainer = %ConnectContent
 
 
 func _ready() -> void:
@@ -53,6 +58,14 @@ func show_system(id: String) -> void:
 	system_id = id if visible else ""
 
 
+func show_connect() -> void:
+	## NEW ROUTE in the sidebar opens the selected system's corridor surveys.
+	if not visible or system_id == "":
+		return
+	_tabs.current_tab = CONNECT_TAB
+	layout_changed.emit()
+
+
 func refresh() -> void:
 	## Re-read economy state after an external change (a build the shell
 	## just wired through).
@@ -66,7 +79,7 @@ func content_height() -> float:
 	if not is_node_ready():
 		return 0.0
 	var height := 0.0
-	for content in [_stock_content, _production_content, _projects_content]:
+	for content in [_stock_content, _production_content, _projects_content, _connect_content]:
 		height = maxf(height, content.get_combined_minimum_size().y)
 	return height
 
@@ -77,6 +90,7 @@ func _process(_delta: float) -> void:
 	_refresh_stock()
 	_refresh_buttons()
 	_refresh_projects()
+	_refresh_connect()
 
 
 func _load_slot_scene() -> PackedScene:
@@ -97,11 +111,13 @@ func _rebuild() -> void:
 	_clear(_stock_content)
 	_clear(_production_content)
 	_clear(_projects_content)
+	_clear(_connect_content)
 	_slots.clear()
 	_build_buttons.clear()
 	_usage_labels.clear()
 	_stock_rows.clear()
 	_project_rows.clear()
+	_connect_rows.clear()
 	_build_header(s)
 	_rebuild_stock(s)
 	_production_content.add_child(_label("PLANETS / FACILITY SLOTS:"))
@@ -109,9 +125,11 @@ func _rebuild() -> void:
 		_build_planet_block(p)
 	_projects_key = _projects_key_for(s)
 	_rebuild_projects(s)
+	_rebuild_connect()
 	_refresh_stock()
 	_refresh_buttons()
 	_refresh_projects()
+	_refresh_connect()
 
 
 func _clear(node: Node) -> void:
@@ -376,6 +394,52 @@ func _update_project_row(entry: Dictionary, s: Dictionary) -> void:
 	var empty_stock := float(s["stock"].get(String(pend["resource"]), 0.0)) <= 0.0
 	var status: Label = entry["status"]
 	status.text = "STALLED. DEPOT EMPTY." if empty_stock else "ABSORBING FROM DEPOT."
+
+
+func _rebuild_connect() -> void:
+	_connect_content.add_child(_label("CORRIDOR SURVEYS:"))
+	for id in economy.systems:
+		var to_id := String(id)
+		if to_id == system_id:
+			continue
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 4)
+		_connect_content.add_child(box)
+		var line := _label("")
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_child(line)
+		var button := Button.new()
+		button.pressed.connect(_on_route_create.bind(to_id))
+		box.add_child(button)
+		_connect_rows.append({"to_id": to_id, "label": line, "button": button})
+
+
+func _refresh_connect() -> void:
+	for entry in _connect_rows:
+		var to_id := String(entry["to_id"])
+		var target := String(economy.systems.get(to_id, {}).get("name", to_id)).to_upper()
+		var distance := economy.route_distance(system_id, to_id)
+		var fee := economy.route_cost(system_id, to_id)
+		var exists := economy.has_route(system_id, to_id)
+		var line: Label = entry["label"]
+		line.text = (
+			"CORRIDOR TO %s. LENGTH %s PX. SURVEY FEE %s CR."
+			% [target, Tooltips.num(distance), Tooltips.num(fee)]
+		)
+		var button: Button = entry["button"]
+		button.disabled = exists or not economy.can_afford(BigNum.from(fee))
+		button.text = "ROUTE EXISTS" if exists else "CREATE ROUTE"
+		if exists:
+			button.tooltip_text = "CORRIDOR ALREADY COMMISSIONED."
+		elif button.disabled:
+			button.tooltip_text = "SURVEY FEE UNPAID. CREDITS INSUFFICIENT."
+		else:
+			button.tooltip_text = "BUY CORRIDOR. SHIPS ARE BILLED SEPARATELY."
+
+
+func _on_route_create(to_id: String) -> void:
+	route_create_requested.emit(system_id, to_id)
 
 
 func _find_planet(s: Dictionary, planet_id: String) -> Dictionary:

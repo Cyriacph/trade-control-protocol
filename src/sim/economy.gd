@@ -7,6 +7,7 @@ extends RefCounted
 ## produce that resource. Unmatched unload enters capped destination stock.
 ## Solar facilities add owned credit generation every tick. Construction
 ## absorbs depot stock freely; production idles while that stock is capped.
+## Routes are player-bought undirected pairs. Ship legs use px distance / speed.
 
 var credits: BigNum
 var systems: Dictionary = {}
@@ -15,6 +16,7 @@ var facilities: Dictionary = {}
 var planet_types: Dictionary = {}
 var ship_types: Dictionary = {}
 var contract_rules: Dictionary = {}
+var route_rules: Dictionary = {}
 var open_contracts: Array = []
 var active_contracts: Array = []
 var routes: Array = []
@@ -25,6 +27,7 @@ var _project_seq := 0
 var _contract_seq := 0
 var _contract_regen_elapsed := 0.0
 var _contracts_enabled := false
+var _routes_enabled := false
 
 
 func setup(
@@ -33,7 +36,8 @@ func setup(
 	fac_data: Dictionary,
 	ptype_data: Dictionary,
 	ship_data: Dictionary,
-	contract_data: Dictionary = {}
+	contract_data: Dictionary = {},
+	route_data: Dictionary = {}
 ) -> void:
 	resources = res_data
 	facilities = fac_data
@@ -42,9 +46,13 @@ func setup(
 	contract_rules = contract_data
 	if contract_rules.is_empty():
 		# main.gd intentionally keeps its existing setup call. Tests may
-		# inject rules explicitly; the game reads the same data file here.
+		# inject rules explicitly; the game reads the same data files here.
 		contract_rules = Data.load_json("res://data/contracts.json")
 	_contracts_enabled = Data.validate_contracts(contract_rules)
+	route_rules = route_data
+	if route_rules.is_empty():
+		route_rules = Data.load_json("res://data/routes.json")
+	_routes_enabled = Data.validate_routes(route_rules)
 	open_contracts.clear()
 	active_contracts.clear()
 	_contract_seq = 0
@@ -109,6 +117,42 @@ func default_ship_type() -> String:
 	return ""
 
 
+func has_route(from_id: String, to_id: String) -> bool:
+	## Route identity is undirected: either orientation finds the same edge.
+	for r in routes:
+		var a := String(r[0])
+		var b := String(r[1])
+		if (a == from_id and b == to_id) or (a == to_id and b == from_id):
+			return true
+	return false
+
+
+func route_distance(from_id: String, to_id: String) -> float:
+	## Derived px length; unknown ids have no measurable corridor.
+	if not systems.has(from_id) or not systems.has(to_id):
+		return 0.0
+	var a: Vector2 = systems[from_id]["pos"]
+	var b: Vector2 = systems[to_id]["pos"]
+	return a.distance_to(b)
+
+
+func route_cost(from_id: String, to_id: String) -> float:
+	## Survey fee from data/routes.json: max(min_cost, cost_per_px * px).
+	var per_px := float(route_rules.get("cost_per_px", 0.0))
+	var minimum := float(route_rules.get("min_cost", 0.0))
+	return maxf(minimum, per_px * route_distance(from_id, to_id))
+
+
+func leg_seconds(from_id: String, to_id: String, type_id: String = "") -> float:
+	## One-way leg time in seconds. Hull speed is px/s, so normalized ship
+	## progress advances by delta / leg_seconds rather than by speed alone.
+	var hull := type_id if type_id != "" else default_ship_type()
+	var speed := float(ship_types.get(hull, {}).get("speed", 0.0))
+	if speed <= 0.0:
+		return 0.0
+	return route_distance(from_id, to_id) / speed
+
+
 func add_ship(from_id: String, to_id: String) -> void:
 	## Free hull: the inherited starter fleet. Purchased ships go through
 	## buy_ship; both spawn with the same loop behavior.
@@ -128,9 +172,9 @@ func _spawn_ship(from_id: String, to_id: String, type_id: String) -> void:
 	ships.append(s)
 
 
-func _ship_speed(s: Dictionary) -> float:
-	## Hull speed from data/ships.json — no balance numbers in code.
-	return float(ship_types.get(String(s.get("type", "")), {}).get("speed", 0.0))
+func _ship_leg_seconds(s: Dictionary) -> float:
+	## Current orientation has the same undirected length as its reverse.
+	return leg_seconds(String(s["from"]), String(s["to"]), String(s.get("type", "")))
 
 
 func _ship_capacity(s: Dictionary) -> float:
@@ -153,7 +197,11 @@ func tick(delta: float) -> void:
 	_absorb_projects(delta)
 	_regenerate_contracts(delta)
 	for s in ships:
-		s["progress"] += _ship_speed(s) * delta
+		var leg := _ship_leg_seconds(s)
+		if leg <= 0.0:
+			push_error("Economy: ship leg must have positive distance and speed")
+			continue
+		s["progress"] += delta / leg
 		while s["progress"] >= 1.0:
 			s["progress"] -= 1.0
 			_arrive(s)
@@ -465,12 +513,51 @@ func _find_planet(s: Dictionary, planet_id: String) -> Dictionary:
 	return {}
 
 
+func create_route(from_id: String, to_id: String) -> bool:
+	## Buy a player-authored undirected corridor. New routes carry no ships
+	## until buy_ship succeeds. Every rejection is loud and spends nothing.
+	var err := _route_error(from_id, to_id)
+	if err != "":
+		push_error(err)
+		return false
+	var cost := BigNum.from(route_cost(from_id, to_id))
+	if not can_afford(cost):
+		push_error(
+			(
+				"Economy: create_route cannot afford '%s' -> '%s' (cost CR %s, have CR %s)"
+				% [from_id, to_id, cost.to_string_compact(), credits.to_string_compact()]
+			)
+		)
+		return false
+	_spend(cost)
+	routes.append([from_id, to_id])
+	return true
+
+
+func _route_error(from_id: String, to_id: String) -> String:
+	## Validation message only; create_route owns the loud failure path.
+	if not _routes_enabled:
+		return "Economy: create_route found invalid data/routes.json"
+	if not systems.has(from_id) or not systems.has(to_id):
+		return "Economy: create_route unknown system '%s' -> '%s'" % [from_id, to_id]
+	if from_id == to_id:
+		return "Economy: create_route rejects self-route '%s'" % from_id
+	if has_route(from_id, to_id):
+		return "Economy: create_route duplicate '%s' -> '%s'" % [from_id, to_id]
+	if route_distance(from_id, to_id) <= 0.0:
+		return "Economy: create_route rejects zero-length '%s' -> '%s'" % [from_id, to_id]
+	return ""
+
+
 func buy_ship(from_id: String, to_id: String) -> bool:
-	## Buys a hull of the default data type onto a route; it flies the
-	## same loop as the starter ships. The starter fleet stays free.
-	## Fails loudly on unknown systems or insufficient credits.
+	## Buys a hull of the default data type onto an existing route; it flies
+	## the same loop as the starter ships. The starter fleet stays free.
+	## Fails loudly on unknown systems, a missing route, or insufficient credits.
 	if not systems.has(from_id) or not systems.has(to_id):
 		push_error("Economy: buy_ship unknown system '%s' -> '%s'" % [from_id, to_id])
+		return false
+	if not has_route(from_id, to_id):
+		push_error("Economy: buy_ship requires a route '%s' -> '%s'" % [from_id, to_id])
 		return false
 	var type_id := default_ship_type()
 	if type_id == "":

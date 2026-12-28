@@ -16,6 +16,8 @@ func _init() -> void:
 	_test_projects()
 	_test_stall()
 	_test_buy_ship()
+	_test_network_routes()
+	_test_network_delivery()
 	print("== %d failure(s) ==" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -58,7 +60,7 @@ func _test_economy() -> void:
 	Data.validate_world(world)
 	Data.validate_ships(ship_types)
 	var e := Economy.new()
-	# Five arguments exercise the game's default contracts.json load path.
+	# Required arguments only exercise the game's default contracts/routes load.
 	e.setup(world, resources, facilities, planet_types, ship_types)
 	_check(
 		"euler ore 1.2/s",
@@ -87,10 +89,11 @@ func _fresh_economy() -> Economy:
 	var planet_types: Dictionary = Data.load_json("res://data/planet_types.json")
 	var ship_types: Dictionary = Data.load_json("res://data/ships.json")
 	var contract_rules: Dictionary = Data.load_json("res://data/contracts.json")
+	var route_rules: Dictionary = Data.load_json("res://data/routes.json")
 	Data.validate_world(world)
 	Data.validate_ships(ship_types)
 	var e := Economy.new()
-	e.setup(world, resources, facilities, planet_types, ship_types, contract_rules)
+	e.setup(world, resources, facilities, planet_types, ship_types, contract_rules, route_rules)
 	return e
 
 
@@ -127,6 +130,13 @@ func _complete_first_contract(e: Economy) -> bool:
 		e, String(contract["system_id"]), String(contract["resource"]), float(contract["remaining"])
 	)
 	return e.active_contracts.is_empty()
+
+
+func _find_open_contract(e: Economy, system_id: String, res: String) -> Dictionary:
+	for contract in e.open_contracts:
+		if String(contract["system_id"]) == system_id and String(contract["resource"]) == res:
+			return contract
+	return {}
 
 
 func _run_pending(e: Economy, system_id: String, planet_id: String) -> bool:
@@ -311,10 +321,147 @@ func _test_buy_ship() -> void:
 	_check("buy ship on euler-dijkstra", e.buy_ship("euler", "dijkstra"))
 	_check("ship count +1", e.ships.size() == n + 1)
 	_check("credits drop by the data cost", absf((before - e.credits.to_float()) - cost) < 1e-6)
+	var start := e.ship_position(e.ships[n])
+	var leg := e.leg_seconds("euler", "dijkstra")
 	e.tick(1.0)
-	_check("new ship moves at data speed", absf(float(e.ships[n]["progress"]) - speed) < 1e-9)
+	_check(
+		"new ship progress uses distance leg",
+		absf(float(e.ships[n]["progress"]) - 1.0 / leg) < 1e-9
+	)
+	var moved := start.distance_to(e.ship_position(e.ships[n]))
+	_check("ship position moves at data px/s", absf(moved - speed) < 1e-6)
 	var poor := _fresh_economy()
 	_check("fresh credits below ship cost", not poor.can_afford(BigNum.from(cost)))
 	_check("buy fails when broke", not poor.buy_ship("euler", "dijkstra"))
 	_check("fleet unchanged when broke", poor.ships.size() == 2)
 	_check("unknown system fails", not poor.buy_ship("euler", "zwicky"))
+
+
+func _test_network_routes() -> void:
+	print("[NetworkRoutes]")
+	var e := _fresh_economy()
+	_check("five systems", e.systems.size() == 5)
+	_check(
+		"new researcher systems present",
+		e.systems.has("knuth") and e.systems.has("turing") and e.systems.has("noether")
+	)
+	_check(
+		"new systems have starter production",
+		(
+			float(e.systems["knuth"]["produces"].get("ore", 0.0)) > 0.0
+			and float(e.systems["turing"]["produces"].get("food", 0.0)) > 0.0
+			and float(e.systems["noether"]["produces"].get("ore", 0.0)) > 0.0
+		)
+	)
+	_check(
+		"inherited route is undirected",
+		e.has_route("euler", "dijkstra") and e.has_route("dijkstra", "euler")
+	)
+	var distance := e.route_distance("euler", "dijkstra")
+	var expected := maxf(
+		float(e.route_rules["min_cost"]), float(e.route_rules["cost_per_px"]) * distance
+	)
+	_check("route cost math", absf(e.route_cost("euler", "dijkstra") - expected) < 1e-9)
+	_check(
+		"short corridor uses minimum cost",
+		absf(e.route_cost("euler", "dijkstra") - float(e.route_rules["min_cost"])) < 1e-9
+	)
+	var long_distance := e.route_distance("knuth", "noether")
+	var long_expected := float(e.route_rules["cost_per_px"]) * long_distance
+	_check(
+		"long corridor uses per-px cost",
+		(
+			e.route_cost("knuth", "noether") > float(e.route_rules["min_cost"])
+			and absf(e.route_cost("knuth", "noether") - long_expected) < 1e-9
+		)
+	)
+	var before := e.credits.to_float()
+	_check("self-route rejected", not e.create_route("euler", "euler"))
+	_check("duplicate route rejected", not e.create_route("euler", "dijkstra"))
+	_check("reverse duplicate rejected", not e.create_route("dijkstra", "euler"))
+	_check("unknown route rejected", not e.create_route("euler", "zwicky"))
+	_check("route rejections spend nothing", absf(e.credits.to_float() - before) < 1e-9)
+	var near_leg := e.leg_seconds("euler", "knuth")
+	var far_leg := e.leg_seconds("euler", "noether")
+	_check("far leg takes longer than near leg", far_leg > near_leg)
+	var speed := float(e.ship_types["shuttle"]["speed"])
+	_check(
+		"leg time is distance over speed",
+		absf(near_leg - e.route_distance("euler", "knuth") / speed) < 1e-9
+	)
+	var poor := _fresh_economy()
+	var expensive := poor.route_cost("knuth", "noether")
+	_check("unaffordable corridor exceeds starting credits", expensive > poor.credits.to_float())
+	_check("unaffordable route rejected", not poor.create_route("knuth", "noether"))
+	_check("unaffordable route absent", not poor.has_route("knuth", "noether"))
+	var funded := _fresh_economy()
+	_check("route funding contract", _complete_first_contract(funded))
+	var route_fee := funded.route_cost("euler", "turing")
+	var credits_before := funded.credits.to_float()
+	var ship_count := funded.ships.size()
+	_check("create route succeeds", funded.create_route("euler", "turing"))
+	_check(
+		"created route is undirected",
+		funded.has_route("euler", "turing") and funded.has_route("turing", "euler")
+	)
+	_check(
+		"route charges exact survey fee",
+		absf((credits_before - funded.credits.to_float()) - route_fee) < 1e-6
+	)
+	_check("new route carries no ships", funded.ships.size() == ship_count)
+	var before_missing := funded.credits.to_float()
+	_check("buy ship fails without route", not funded.buy_ship("euler", "noether"))
+	_check(
+		"missing-route failure spends nothing",
+		(
+			absf(funded.credits.to_float() - before_missing) < 1e-9
+			and funded.ships.size() == ship_count
+		)
+	)
+
+
+func _test_network_delivery() -> void:
+	print("[NetworkDelivery]")
+	var e := _fresh_economy()
+	_check("delivery funding contract", _complete_first_contract(e))
+	var contract := _find_open_contract(e, "knuth", "food")
+	_check("new-system contract offer exists", not contract.is_empty())
+	if contract.is_empty():
+		return
+	var units := float(contract["units"])
+	var reward := float(contract["reward"].to_float())
+	_check(
+		"contract target does not produce the resource",
+		float(e.systems["knuth"]["produces"].get("food", 0.0)) == 0.0
+	)
+	var accepted := e.accept_contract(String(contract["id"]))
+	_check("accept new-system contract", accepted)
+	if not accepted:
+		return
+	# Isolate the purchased ship and arrange source stock; all movement,
+	# loading, unloading, and payment then use the normal tick/arrival path.
+	e.ships.clear()
+	e.systems["dijkstra"]["stock"]["food"] = units
+	var before := e.credits.to_float()
+	var route_fee := e.route_cost("dijkstra", "knuth")
+	var created := e.create_route("dijkstra", "knuth")
+	_check("create delivery route", created)
+	if not created:
+		return
+	var ship_cost := float(e.ship_types["shuttle"]["cost"])
+	var bought := e.buy_ship("dijkstra", "knuth")
+	_check("buy ship on new route", bought)
+	if not bought:
+		return
+	_check(
+		"new-route ship loads contract cargo",
+		e.ships.size() == 1 and String(e.ships[0]["cargo_res"]) == "food"
+	)
+	var leg := e.leg_seconds("dijkstra", "knuth")
+	var guard := 0
+	while not e.active_contracts.is_empty() and guard < 12:
+		e.tick(leg + 0.01)
+		guard += 1
+	_check("new-route ship completes contract", e.active_contracts.is_empty())
+	var expected := before - route_fee - ship_cost + reward
+	_check("new-route delivery pays contract reward", absf(e.credits.to_float() - expected) < 1e-5)
