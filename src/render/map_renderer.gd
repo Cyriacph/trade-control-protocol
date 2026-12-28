@@ -1,13 +1,18 @@
 class_name MapRenderer
 extends Node2D
 ## Draws the macro map from economy state: static seeded starfield, stroked
-## rings, shape glyphs for resources, heading-triangle ships, ring-trimmed
-## route lines. Pure view: reads, never mutates.
+## rings, names, route polylines in their resource colors, heading-triangle
+## ships. Pure view: reads, never mutates.
 ## Color is information: stars are monochrome amber-gray (STAR_DIM/
-## STAR_BRIGHT only); only game objects (nodes, glyphs, ships) are colored.
+## STAR_BRIGHT only); route lines carry their resource's hue (one hue per
+## resource, from data/resources.json — the map's one color exemption);
+## ships stay BRIGHT. The floating glyph row above nodes is gone: the
+## system panel reports production now.
 ## Click within ~30 px of a system center selects it (second BRIGHT ring);
-## clicking empty space deselects. UI clicks never reach here: Controls
-## consume them before unhandled input.
+## clicking empty space deselects. In draw mode (modal, set by main.gd)
+## node clicks emit selection_changed without moving the selection —
+## main.gd routes them to the draft route instead. UI clicks never reach
+## here: Controls consume them before unhandled input.
 
 signal selection_changed(system_id: String)
 
@@ -15,13 +20,16 @@ const NODE_RADIUS := 16.0
 const SELECT_RADIUS := 30.0
 const STAR_COUNT := 400
 const KEEPOUT_NODE := 90.0
-const KEEPOUT_ROUTE := 28.0
 const HUD_BLOCK := Vector2(340.0, 110.0)  # top-left viewport block, px
+const ROUTE_W := 2.0
 
 var economy: Economy
 var font: SystemFont
 var stars: Array = []
 var selected_system := ""
+var draw_mode := false
+var draft_resource := ""
+var draft_stops: Array = []
 
 
 func _ready() -> void:
@@ -37,9 +45,10 @@ func _ready() -> void:
 func _make_stars() -> void:
 	## Static starfield, generated once with a fixed seed: identical every
 	## run, never flickers. Reference points for the player, not a screensaver.
-	## Keep-out zones (system nodes, route lines, HUD block) are computed from
-	## live economy state and rejection-sampled; the fixed seed keeps the
-	## resampling deterministic (same seed -> same starfield every run).
+	## Keep-out zones (system nodes, HUD block) are rejection-sampled; the
+	## fixed seed keeps the resampling deterministic (same seed -> same
+	## starfield every run). Route keep-outs were simplified away with the
+	## glyph row: routes are thin colored polylines, stars may sit near them.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	# Sample in local coords covering the whole viewport, whatever the
@@ -60,7 +69,7 @@ func _sample_star(
 		pos = Vector2(rng.randf_range(lo.x, hi.x), rng.randf_range(lo.y, hi.y))
 		if hud_rect.has_point(pos):
 			continue
-		if _in_node_keepout(pos) or _in_route_keepout(pos):
+		if _in_node_keepout(pos):
 			continue
 		break
 	var roll := rng.randf()
@@ -81,25 +90,6 @@ func _in_node_keepout(p: Vector2) -> bool:
 	return false
 
 
-func _in_route_keepout(p: Vector2) -> bool:
-	if economy == null:
-		return false
-	for r in economy.routes:
-		var a: Vector2 = economy.systems[r[0]]["pos"]
-		var b: Vector2 = economy.systems[r[1]]["pos"]
-		if _point_segment_dist(p, a, b) < KEEPOUT_ROUTE:
-			return true
-	return false
-
-
-func _point_segment_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	if ab.length_squared() == 0.0:
-		return p.distance_to(a)
-	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-	return p.distance_to(a + ab * t)
-
-
 func _process(_delta: float) -> void:
 	queue_redraw()
 
@@ -117,6 +107,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if local.distance_to(economy.systems[id]["pos"]) <= SELECT_RADIUS:
 			hit = String(id)
 			break
+	if draw_mode:
+		# Modal draw: node clicks go to the draft route (via main.gd);
+		# the selection ring and empty-space deselect are suspended.
+		if hit != "":
+			selection_changed.emit(hit)
+		return
 	if hit != selected_system:
 		selected_system = hit
 		selection_changed.emit(selected_system)
@@ -129,14 +125,12 @@ func _draw() -> void:
 	draw_rect(Rect2(-4000.0, -4000.0, 8000.0, 8000.0), Palette.VOID)
 	for st in stars:
 		draw_circle(st["pos"], st["size"] * 0.5, st["color"])
+	for r in economy.routes:
+		_draw_route(r["stops"], _resource_color(String(r["resource"])), ROUTE_W)
+	if draw_mode and not draft_stops.is_empty():
+		_draw_draft()
 	for id in economy.systems:
 		_draw_system(economy.systems[id])
-	# Route lines trimmed to the ring edges: they touch the rings, never pierce them.
-	for r in economy.routes:
-		var a: Vector2 = economy.systems[r[0]]["pos"]
-		var b: Vector2 = economy.systems[r[1]]["pos"]
-		var dir := (b - a).normalized()
-		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, Palette.STATE_DIM, 1.5, true)
 	# Core dots on top of everything node-related.
 	for id in economy.systems:
 		draw_circle(economy.systems[id]["pos"], 3.0, Palette.BRIGHT)
@@ -156,13 +150,38 @@ func _draw() -> void:
 		_draw_ship(s)
 
 
+func _resource_color(res: String) -> Color:
+	## Route hue from data/resources.json — the map's one color exemption.
+	return Color(String(economy.resources.get(res, {}).get("route_color", "#ffffff")))
+
+
+func _draw_route(stops: Array, color: Color, width: float) -> void:
+	## Polyline through the stops; each segment trimmed to the ring edges:
+	## lines touch the rings, never pierce them.
+	for i in stops.size() - 1:
+		var a: Vector2 = economy.systems[String(stops[i])]["pos"]
+		var b: Vector2 = economy.systems[String(stops[i + 1])]["pos"]
+		var dir := (b - a).normalized()
+		if dir == Vector2.ZERO:
+			continue
+		draw_line(a + dir * NODE_RADIUS, b - dir * NODE_RADIUS, color, width, true)
+
+
+func _draw_draft() -> void:
+	## Live preview while drawing: the committed segments plus a thin
+	## segment from the last stop to the cursor.
+	var color := _resource_color(draft_resource)
+	_draw_route(draft_stops, color, ROUTE_W)
+	var last: Vector2 = economy.systems[String(draft_stops[draft_stops.size() - 1])]["pos"]
+	var mouse := get_local_mouse_position()
+	var dir := (mouse - last).normalized()
+	if dir != Vector2.ZERO:
+		draw_line(last + dir * NODE_RADIUS, mouse, color, 1.0, true)
+
+
 func _draw_system(s: Dictionary) -> void:
 	var pos: Vector2 = s["pos"]
 	draw_arc(pos, NODE_RADIUS, 0.0, TAU, 48, Palette.STATE, 1.5, true)
-	var i := 0
-	for res in s["produces"]:
-		_draw_glyph(String(res), pos + Vector2(-34.0 - i * 16.0, -14.0))
-		i += 1
 	draw_string(
 		font,
 		pos + Vector2(-100.0, NODE_RADIUS + 24.0),
@@ -174,31 +193,11 @@ func _draw_system(s: Dictionary) -> void:
 	)
 
 
-func _draw_glyph(res: String, at: Vector2) -> void:
-	## Unmistakable shapes only: ore = diamond, food = hexagon.
-	var pts := PackedVector2Array()
-	if res == "ore":
-		pts = PackedVector2Array(
-			[
-				at + Vector2(0.0, -5.5),
-				at + Vector2(5.0, 0.0),
-				at + Vector2(0.0, 5.5),
-				at + Vector2(-5.0, 0.0)
-			]
-		)
-	elif res == "food":
-		for k in 6:
-			var ang := TAU * float(k) / 6.0
-			pts.append(at + Vector2(cos(ang), sin(ang)) * 5.5)
-	else:
-		return
-	draw_colored_polygon(pts, Palette.STATE)
-
-
 func _draw_ship(s: Dictionary) -> void:
 	## Heading triangle only: tip forward along the travel vector. No other markers.
-	var a: Vector2 = economy.systems[s["from"]]["pos"]
-	var b: Vector2 = economy.systems[s["to"]]["pos"]
+	var ends := economy.ship_leg_endpoints(s)
+	var a: Vector2 = ends[0]
+	var b: Vector2 = ends[1]
 	var dir := (b - a).normalized()
 	if dir == Vector2.ZERO:
 		return

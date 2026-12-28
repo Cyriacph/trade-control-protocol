@@ -1,67 +1,50 @@
 class_name Economy
 extends RefCounted
-## Headless macro economy. Systems are the graph nodes; planets are facility
-## slots inside them. Pure state + tick(): no rendering, no Nodes.
-## Ships loop on 2-stop routes: load what the origin produces and the
-## destination demands, deliver, take the back-haul, repeat.
+## Headless macro economy (CORE RESET, decisions #040). Systems are the
+## graph nodes and produce/demand resources directly. Pure state +
+## tick(): no rendering, no Nodes.
+## Routes are free multi-stop single-resource lines. Ships are bought per
+## route and shuttle its stops (reversing at the termini, Mini Metro
+## style): UNLOAD first (paid only where the stop demands the resource),
+## then LOAD (only where the stop produces it). One line, one resource.
 
-const SHIP_SPEED := 0.08
-const SHIP_CAPACITY := 10.0
+const MAX_ROUTE_STOPS := 6
+const MIN_ROUTE_STOPS := 2
 
 var credits: BigNum
 var systems: Dictionary = {}
 var resources: Dictionary = {}
-var facilities: Dictionary = {}
-var planet_types: Dictionary = {}
+var ship_types: Dictionary = {}
+var depot_cap := 200.0
 var routes: Array = []
 var ships: Array = []
 var delivered := 0.0
 var time := 0.0
+var _route_seq := 0
 
 
-func setup(
-	world: Dictionary, res_data: Dictionary, fac_data: Dictionary, ptype_data: Dictionary
-) -> void:
+func setup(world: Dictionary, res_data: Dictionary, ship_data: Dictionary) -> void:
 	resources = res_data
-	facilities = fac_data
-	planet_types = ptype_data
-	credits = BigNum.from(float(world.get("starting_credits", 50.0)))
+	ship_types = ship_data
+	credits = BigNum.from(float(world.get("starting_credits", 0.0)))
+	depot_cap = float(world.get("depot_cap", 200.0))
+	systems.clear()
 	for s in world.get("systems", []):
-		s["produces"] = system_production(s)
 		var stock := {}
-		for res in s["produces"]:
+		for res in s.get("produces", {}):
 			stock[res] = 0.0
-		for res in s.get("demand", {}):
+		for res in s.get("demands", {}):
 			stock[res] = 0.0
 		s["stock"] = stock
 		s["pos"] = Vector2(s["pos"][0], s["pos"][1])
 		systems[s["id"]] = s
-	for r in world.get("routes", []):
-		routes.append([String(r[0]), String(r[1])])
-		add_ship(String(r[0]), String(r[1]))
-		add_ship(String(r[1]), String(r[0]))
-
-
-func system_production(s: Dictionary) -> Dictionary:
-	## Aggregated output per resource: each facility's base rate times the
-	## host planet type's modifier for that facility, summed over all planets.
-	var out := {}
-	for p in s.get("planets", []):
-		var mods: Dictionary = planet_types.get(String(p.get("type", "")), {}).get("modifiers", {})
-		for fac in p.get("facilities", []):
-			var fd: Dictionary = facilities.get(String(fac), {})
-			var res := String(fd.get("produces", ""))
-			if res == "":
-				continue
-			var mult := float(mods.get(String(fac), 1.0))
-			out[res] = float(out.get(res, 0.0)) + float(fd.get("base", 0.0)) * mult
-	return out
-
-
-func add_ship(from_id: String, to_id: String) -> void:
-	var s := {"from": from_id, "to": to_id, "progress": 0.0, "cargo": 0.0, "cargo_res": ""}
-	_load(s, from_id, to_id)
-	ships.append(s)
+	# Starting fleet: EMPTY. Starting routes: NONE. The first act of the
+	# game is the player's: draw a free line, buy a ship.
+	routes.clear()
+	ships.clear()
+	_route_seq = 0
+	delivered = 0.0
+	time = 0.0
 
 
 func tick(delta: float) -> void:
@@ -69,44 +52,154 @@ func tick(delta: float) -> void:
 	for id in systems:
 		var s: Dictionary = systems[id]
 		for res in s["produces"]:
-			s["stock"][res] = float(s["stock"][res]) + float(s["produces"][res]) * delta
-		for res in s.get("demand", {}):
-			s["stock"][res] = maxf(0.0, float(s["stock"][res]) - float(s["demand"][res]) * delta)
+			# Production fills the depot and idles at the cap.
+			s["stock"][res] = minf(
+				depot_cap, float(s["stock"][res]) + float(s["produces"][res]) * delta
+			)
+		for res in s["demands"]:
+			# Demand drains stock continuously and UNPAID: the system's own
+			# consumption. Urgency, not income.
+			s["stock"][res] = maxf(0.0, float(s["stock"][res]) - float(s["demands"][res]) * delta)
 	for s in ships:
-		s["progress"] += SHIP_SPEED * delta
-		while s["progress"] >= 1.0:
-			s["progress"] -= 1.0
-			_arrive(s)
+		_advance_ship(s, delta)
 
 
-func _arrive(s: Dictionary) -> void:
-	var dest: Dictionary = systems[s["to"]]
-	var res: String = s["cargo_res"]
-	if res != "" and dest.get("demand", {}).has(res):
-		var units: float = s["cargo"]
-		dest["stock"][res] = float(dest["stock"][res]) + units
-		credits = credits.add(BigNum.from(units * price(res)))
-		delivered += units
-		s["cargo"] = 0.0
-		s["cargo_res"] = ""
-	_load(s, s["to"], s["from"])
-	var swap: String = s["from"]
-	s["from"] = s["to"]
-	s["to"] = swap
+func create_route(resource: String, stops: Array) -> int:
+	## Free. Shape validation only: known resource, 2..6 stops, known
+	## systems, no consecutive repeats. No cost, no affordability check, no
+	## duplicate-route rejection. Returns the new route id, or -1 (loud).
+	if not resources.has(resource):
+		push_error("Economy: create_route unknown resource '%s'" % resource)
+		return -1
+	if stops.size() < MIN_ROUTE_STOPS:
+		push_error("Economy: create_route needs >= %d stops" % MIN_ROUTE_STOPS)
+		return -1
+	if stops.size() > MAX_ROUTE_STOPS:
+		push_error("Economy: create_route max %d stops" % MAX_ROUTE_STOPS)
+		return -1
+	var clean: Array = []
+	for i in stops.size():
+		var id := String(stops[i])
+		if not systems.has(id):
+			push_error("Economy: create_route unknown system '%s'" % id)
+			return -1
+		if i > 0 and String(stops[i - 1]) == id:
+			push_error("Economy: create_route consecutive duplicate stop '%s'" % id)
+			return -1
+		clean.append(id)
+	_route_seq += 1
+	routes.append({"id": _route_seq, "resource": resource, "stops": clean})
+	return _route_seq
 
 
-func _load(s: Dictionary, at_id: String, toward_id: String) -> void:
-	var at: Dictionary = systems[at_id]
-	var toward: Dictionary = systems[toward_id]
-	for res in at["produces"]:
-		if toward.get("demand", {}).has(res):
-			var take := minf(SHIP_CAPACITY, float(at["stock"][res]))
-			at["stock"][res] = float(at["stock"][res]) - take
-			s["cargo"] = take
-			s["cargo_res"] = String(res)
-			return
-	s["cargo"] = 0.0
-	s["cargo_res"] = ""
+func remove_route(route_id: int) -> float:
+	## Free. Ships on the route are sold back at half cost — ASSET
+	## RECOVERY. Returns the total credits recovered (0.0 on unknown id,
+	## loud).
+	var idx := -1
+	for i in routes.size():
+		if int(routes[i]["id"]) == route_id:
+			idx = i
+			break
+	if idx < 0:
+		push_error("Economy: remove_route unknown route %d" % route_id)
+		return 0.0
+	var recovered := 0.0
+	var kept: Array = []
+	for s in ships:
+		if int(s["route_id"]) == route_id:
+			recovered += float(ship_types.get(String(s["type"]), {}).get("cost", 0.0)) * 0.5
+		else:
+			kept.append(s)
+	ships = kept
+	routes.remove_at(idx)
+	if recovered > 0.0:
+		credits = credits.add(BigNum.from(recovered))
+	return recovered
+
+
+func buy_ship(route_id: int, type_id: String = "") -> bool:
+	## Buys a hull onto an existing route; it shuttles the route's stops.
+	## Fails loudly on unknown route, unknown type, or insufficient credits.
+	var r := route_by_id(route_id)
+	if r.is_empty():
+		push_error("Economy: buy_ship unknown route %d" % route_id)
+		return false
+	var tid := type_id if type_id != "" else default_ship_type()
+	if tid == "" or not ship_types.has(tid):
+		push_error("Economy: buy_ship unknown ship type '%s'" % tid)
+		return false
+	var cost := BigNum.from(float(ship_types[tid].get("cost", 0.0)))
+	if not can_afford(cost):
+		push_error(
+			(
+				"Economy: buy_ship cannot afford '%s' (cost CR %s, have CR %s)"
+				% [tid, cost.to_string_compact(), credits.to_string_compact()]
+			)
+		)
+		return false
+	_spend(cost)
+	var s := {
+		"route_id": route_id,
+		"type": tid,
+		"stop_index": 0,
+		"dir": 1,
+		"progress": 0.0,
+		"cargo": 0.0,
+	}
+	ships.append(s)
+	# Spawn at the first stop and run the stop routine once, so a producer
+	# origin loads immediately (same courtesy the old starter fleet had).
+	_service_stop(s, r)
+	return true
+
+
+func route_by_id(route_id: int) -> Dictionary:
+	for r in routes:
+		if int(r["id"]) == route_id:
+			return r
+	return {}
+
+
+func default_ship_type() -> String:
+	for tid in ship_types:
+		return String(tid)
+	return ""
+
+
+func route_distance(a_id: String, b_id: String) -> float:
+	## Derived px length; unknown ids have no measurable corridor.
+	if not systems.has(a_id) or not systems.has(b_id):
+		return 0.0
+	var a: Vector2 = systems[a_id]["pos"]
+	var b: Vector2 = systems[b_id]["pos"]
+	return a.distance_to(b)
+
+
+func leg_seconds(a_id: String, b_id: String, type_id: String = "") -> float:
+	## One-way leg time in seconds: px distance / hull speed (px/s).
+	var tid := type_id if type_id != "" else default_ship_type()
+	var speed := float(ship_types.get(tid, {}).get("speed", 0.0))
+	if speed <= 0.0:
+		return 0.0
+	return route_distance(a_id, b_id) / speed
+
+
+func ship_leg_endpoints(s: Dictionary) -> Array:
+	## [from, to] system positions for the ship's current leg. Empty-route
+	## ships (cannot happen through the API) yield [ZERO, ZERO].
+	var r := route_by_id(int(s["route_id"]))
+	if r.is_empty():
+		return [Vector2.ZERO, Vector2.ZERO]
+	var stops: Array = r["stops"]
+	var a: Vector2 = systems[String(stops[int(s["stop_index"])])]["pos"]
+	var b: Vector2 = systems[String(stops[int(s["stop_index"]) + int(s["dir"])])]["pos"]
+	return [a, b]
+
+
+func ship_position(s: Dictionary) -> Vector2:
+	var ends := ship_leg_endpoints(s)
+	return (ends[0] as Vector2).lerp(ends[1] as Vector2, float(s["progress"]))
 
 
 func price(res: String) -> float:
@@ -126,46 +219,51 @@ func can_afford(amount: BigNum) -> bool:
 	return credits.mantissa >= amount.mantissa
 
 
-func build_facility(system_id: String, planet_id: String, facility: String) -> bool:
-	## Buys a facility into a planet slot. The only way facilities change;
-	## the UI calls this and never mutates state directly. Fails loudly:
-	## returns false + push_error on unknown planet, full slots, unknown
-	## facility, or insufficient credits.
-	if not systems.has(system_id):
-		push_error("Economy: build_facility unknown system '%s'" % system_id)
-		return false
-	var s: Dictionary = systems[system_id]
-	var planet := {}
-	for p in s.get("planets", []):
-		if String(p.get("id", "")) == planet_id:
-			planet = p
-			break
-	if planet.is_empty():
-		push_error("Economy: build_facility unknown planet '%s' in '%s'" % [planet_id, system_id])
-		return false
-	var facs: Array = planet.get("facilities", [])
-	if facs.size() >= int(planet.get("slots", 0)):
-		push_error("Economy: build_facility planet '%s' slots full" % planet_id)
-		return false
-	if not facilities.has(facility):
-		push_error("Economy: build_facility unknown facility '%s'" % facility)
-		return false
-	var cost := BigNum.from(float(facilities[facility].get("cost", 0.0)))
-	if not can_afford(cost):
-		push_error(
-			(
-				"Economy: build_facility cannot afford '%s' (cost CR %s, have CR %s)"
-				% [facility, cost.to_string_compact(), credits.to_string_compact()]
-			)
-		)
-		return false
-	_spend(cost)
-	facs.append(facility)
-	s["produces"] = system_production(s)
-	for res in s["produces"]:
-		if not s["stock"].has(res):
-			s["stock"][res] = 0.0
-	return true
+func _advance_ship(s: Dictionary, delta: float) -> void:
+	var r := route_by_id(int(s["route_id"]))
+	if r.is_empty():
+		return
+	var stops: Array = r["stops"]
+	var from_id := String(stops[int(s["stop_index"])])
+	var to_id := String(stops[int(s["stop_index"]) + int(s["dir"])])
+	var leg := leg_seconds(from_id, to_id, String(s["type"]))
+	if leg <= 0.0:
+		push_error("Economy: ship leg must have positive distance and speed")
+		return
+	s["progress"] = float(s["progress"]) + delta / leg
+	while float(s["progress"]) >= 1.0:
+		s["progress"] = float(s["progress"]) - 1.0
+		_arrive(s, r)
+
+
+func _arrive(s: Dictionary, r: Dictionary) -> void:
+	## Advance one stop; reverse at the termini (ping-pong shuttle, so the
+	## map polyline is exactly the flown legs).
+	var stops: Array = r["stops"]
+	var n := stops.size()
+	s["stop_index"] = int(s["stop_index"]) + int(s["dir"])
+	if int(s["stop_index"]) == 0 or int(s["stop_index"]) == n - 1:
+		s["dir"] = -int(s["dir"])
+	_service_stop(s, r)
+
+
+func _service_stop(s: Dictionary, r: Dictionary) -> void:
+	## UNLOAD first, then LOAD. Ships carry only their route's resource.
+	var res := String(r["resource"])
+	var stop: Dictionary = systems[String(r["stops"][int(s["stop_index"])])]
+	var cargo := float(s["cargo"])
+	if cargo > 0.0 and stop["demands"].has(res):
+		stop["stock"][res] = float(stop["stock"].get(res, 0.0)) + cargo
+		credits = credits.add(BigNum.from(cargo * price(res)))
+		delivered += cargo
+		s["cargo"] = 0.0
+		cargo = 0.0
+	if stop["produces"].has(res):
+		var capacity := float(ship_types.get(String(s["type"]), {}).get("capacity", 0.0))
+		var take := minf(capacity - cargo, float(stop["stock"].get(res, 0.0)))
+		if take > 0.0:
+			stop["stock"][res] = float(stop["stock"][res]) - take
+			s["cargo"] = cargo + take
 
 
 func _spend(amount: BigNum) -> void:
@@ -174,9 +272,3 @@ func _spend(amount: BigNum) -> void:
 	neg.mantissa = -amount.mantissa
 	neg.exponent = amount.exponent
 	credits = credits.add(neg)
-
-
-func ship_position(s: Dictionary) -> Vector2:
-	var a: Vector2 = systems[s["from"]]["pos"]
-	var b: Vector2 = systems[s["to"]]["pos"]
-	return a.lerp(b, float(s["progress"]))

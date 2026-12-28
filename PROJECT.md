@@ -8,10 +8,11 @@ docs/decisions.md, in that order, before writing a single line of code.
 TCP is a slow, presence-required incremental logistics game: draw routes
 between systems, buy the ships that fly them, and watch a graph of your own
 making congest and compound. No clicking, no offline progress — the galaxy
-only moves while the game runs. Systems are the graph nodes; planets are
-facility slots inside them. The tone is deadpan corporate cosmic horror, and
-system names come from computer-science researchers (papers, proofs,
-algorithms — never founders, CEOs, or capital).
+only moves while the game runs. Systems are the graph nodes; each produces
+and demands resources directly. Routes are free multi-stop single-resource
+lines; ships are bought per route. The tone is deadpan corporate cosmic
+horror, and system names come from computer-science researchers (papers,
+proofs, algorithms — never founders, CEOs, or capital).
 
 ## The law
 
@@ -28,6 +29,10 @@ algorithms — never founders, CEOs, or capital).
 - Player-facing text obeys the AGENTS.md voice: deadpan corporate; systems named
   for CS researchers.
 - UI renders in the default engine theme until the art pass. Art backlog: docs/art_backlog.md.
+- Color is information: resources are shapes in tables/slots, but each route
+  carries its resource's color on the map and on its tags — one hue per
+  resource, from data/resources.json. This is the one exemption to the
+  default-theme greybox law.
 - UI components are .tscn scene files (text only); src/main/main.tscn remains
   the root scene. Component scenes: src/ui/components/generate_components.gd.
 - The top bar shows owned things only.
@@ -40,23 +45,32 @@ algorithms — never founders, CEOs, or capital).
 | src/render/ | map, ships, fog, CRT overlay (reads sim, never mutates) |
 | src/ui/ | UI panels + scene components in components/ (reads sim, never mutates) |
 | src/main/ | the root scene, wires sim to views |
-| data/ | all content: systems, resources, facilities, planet types, names, flavor |
+| data/ | all content: systems, resources, ships, names, flavor |
 | tests/ | headless test runner (tests/run_tests.gd) |
 | docs/ | design (design.md), concept map (ledger.md), decision log (decisions.md) |
 | AGENTS.md | architecture and style law |
 
 ## Current state
 
-v0.0.1 — macro home-system slice: two systems (Euler, Dijkstra) linked by one
-route, facility slots on planets (mine on mineral, farm on agri), ships
-hauling ore and food both directions, BigNum credits accruing, retro-terminal
-HUD and map, CRT overlay on F1.
+v0.1.0 — core reset (decisions #040), Mini Metro with cargo: four systems
+(Euler, Dijkstra, Turing, Shannon) producing and demanding ore, food, and fuel
+directly, depot cap 200 per resource, demand draining stock unpaid. Free
+player-drawn routes of 2–6 stops, one resource per line, rendered as polylines
+in their resource colors. Ships bought per route (150 CR shuttle, 10 capacity,
+12 px/s) shuttle the stops with distance-proportional legs; unloading at a
+demanding stop pays units x price. 300 starting credits, empty fleet, no
+starting routes — the first act is the player's: draw a free line, buy a ship.
+BigNum credits, greybox top bar + sidebar (SYSTEMS/FLEET/ECONOMY) + system
+panel with modal draw mode, CRT overlay on F1.
 
 ## Roadmap
 
-- Dock queues
-- Buy-ship
-- Third system + route drawing
+Core reset done. Next:
+
+1. Playtest tuning
+2. Ship fuel consumption (fuel's real purpose)
+3. Dock queues
+4. Contracts
 
 ## Definition of done
 

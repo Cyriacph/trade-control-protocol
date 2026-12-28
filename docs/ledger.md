@@ -6,6 +6,8 @@ text before the player has hit it as a mechanic.
 
 | In the game | Concept | When the name may be spoken |
 |---|---|---|
+| One line, one resource | line identity, planning | when the player wishes a line could carry two |
+| Routes are free, ships are not | the fleet is the commitment | when the player deletes a route they regret |
 | Crossing penalties (2D) | planarity, E <= 3V-6 | after the planar wall is felt |
 | Phantom crossings, three views | orthographic projection, ambiguity | after the first view flip |
 | Dock queues | queues, buffers, Little's law | never (flavor only) |
@@ -16,4 +18,3 @@ text before the player has hit it as a mechanic.
 | Node eaten by the Client | articulation points, connectivity | never |
 | Routes become gates | edge contraction | late-game flavor |
 | The Client's contract traffic | unknown protocol, checksum failure | "region does not close" |
-| Facility placement on planet types (slots, modifiers) | comparative advantage, allocation under limited slots | never |

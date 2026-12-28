@@ -2,83 +2,68 @@ class_name Tooltips
 extends RefCounted
 ## Player-facing tooltip text, generated from data/*.json via the economy.
 ## Deadpan corporate voice; values come from data, only sentence shapes
-## live here. No invented fields: facility display names are the uppercased
-## facility id (facilities.json keys carry no separate name field).
+## live here. CORE RESET (#040): systems produce and demand directly;
+## routes carry one resource each.
 
 
 static func _res_name(economy: Economy, res: String) -> String:
 	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
 
 
-static func _type_name(economy: Economy, ptype: String) -> String:
-	var info: Dictionary = economy.planet_types.get(ptype, {})
-	return String(info.get("name", ptype)).to_upper()
-
-
 static func resource(economy: Economy, res: String) -> String:
 	var makers := []
-	for fac_id in economy.facilities:
-		if String(economy.facilities[fac_id].get("produces", "")) == res:
-			makers.append(String(fac_id).to_upper())
 	var buyers := []
 	for id in economy.systems:
-		if economy.systems[id].get("demand", {}).has(res):
-			buyers.append(String(economy.systems[id].get("name", id)).to_upper())
+		var s: Dictionary = economy.systems[id]
+		if s["produces"].has(res):
+			makers.append(String(s.get("name", id)).to_upper())
+		if s["demands"].has(res):
+			buyers.append(String(s.get("name", id)).to_upper())
 	var by := "NOTHING DISCLOSED" if makers.is_empty() else ", ".join(makers)
 	var who := "NO ONE. YET." if buyers.is_empty() else ", ".join(buyers)
-	return "%s. Extracted by %s. Consumed by %s." % [_res_name(economy, res), by, who]
+	return "%s. Produced by %s. Consumed by %s." % [_res_name(economy, res), by, who]
 
 
 static func system(economy: Economy, s: Dictionary) -> String:
 	var parts := ["%s." % String(s.get("name", "")).to_upper()]
-	var dem: Dictionary = s.get("demand", {})
+	var prod: Dictionary = s.get("produces", {})
+	if prod.is_empty():
+		parts.append("Produces nothing. A pure consumer.")
+	else:
+		for res in prod:
+			parts.append(
+				"Produces %s %.1f/s." % [_res_name(economy, String(res)), float(prod[res])]
+			)
+	var dem: Dictionary = s.get("demands", {})
 	if dem.is_empty():
 		parts.append("No demand. A pure source.")
 	else:
 		for res in dem:
-			parts.append("Demand %s %.1f/s." % [_res_name(economy, String(res)), float(dem[res])])
-	parts.append("Planets %d." % s.get("planets", []).size())
+			parts.append("Demands %s %.1f/s." % [_res_name(economy, String(res)), float(dem[res])])
 	return " ".join(parts)
 
 
-static func planet(economy: Economy, p: Dictionary) -> String:
-	var ptype := String(p.get("type", ""))
-	var parts := ["%s. %s." % [String(p.get("name", "")).to_upper(), _type_name(economy, ptype)]]
-	var mods: Dictionary = economy.planet_types.get(ptype, {}).get("modifiers", {})
-	if mods.is_empty():
-		parts.append("No output modifiers.")
-	else:
-		for fac_id in mods:
-			parts.append("%s output x%.1f." % [String(fac_id).capitalize(), float(mods[fac_id])])
-	parts.append("Slots %d." % int(p.get("slots", 0)))
-	return " ".join(parts)
-
-
-static func facility(economy: Economy, fac_id: String, p: Dictionary) -> String:
-	var fd: Dictionary = economy.facilities.get(fac_id, {})
-	var cost := BigNum.from(float(fd.get("cost", 0.0))).to_string_compact()
-	var res := String(fd.get("produces", ""))
-	var ptype := String(p.get("type", ""))
-	var mods: Dictionary = economy.planet_types.get(ptype, {}).get("modifiers", {})
-	var mod_txt := "no modifier on %s" % _type_name(economy, ptype)
-	if mods.has(fac_id):
-		mod_txt = "x%.1f on %s" % [float(mods[fac_id]), _type_name(economy, ptype)]
+static func ship_type(economy: Economy, type_id: String) -> String:
+	var sd: Dictionary = economy.ship_types.get(type_id, {})
 	return (
-		"%s. Cost CR %s. Output %.1f %s/s (%s)."
+		"%s. Cost CR %s. Capacity %.0f. Speed %.0f px/s. The fleet is the commitment."
 		% [
-			String(fac_id).to_upper(),
-			cost,
-			float(fd.get("base", 0.0)),
-			_res_name(economy, res),
-			mod_txt
+			String(type_id).to_upper(),
+			BigNum.from(float(sd.get("cost", 0.0))).to_string_compact(),
+			float(sd.get("capacity", 0.0)),
+			float(sd.get("speed", 0.0)),
 		]
 	)
 
 
-static func ship(economy: Economy, s: Dictionary) -> String:
-	var from_name := String(economy.systems[s["from"]].get("name", s["from"])).to_upper()
-	var to_name := String(economy.systems[s["to"]].get("name", s["to"])).to_upper()
-	var cargo := "EMPTY. Deadhead leg."
-	if String(s["cargo_res"]) != "":
-		cargo = "%s %.1f" % [String(s["cargo_res"]).to_upper(), float(s["cargo"])]
-	return "%s -> %s. Cargo: %s." % [from_name, to_name, cargo]
+static func route(economy: Economy, r: Dictionary) -> String:
+	var names := []
+	for id in r.get("stops", []):
+		names.append(String(economy.systems.get(String(id), {}).get("name", id)).to_upper())
+	return (
+		"%s LINE. %s."
+		% [
+			_res_name(economy, String(r.get("resource", ""))),
+			" > ".join(names),
+		]
+	)

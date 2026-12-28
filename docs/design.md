@@ -14,6 +14,10 @@ Desktop-first (Godot 4), Steam someday.
    pressure before any text names them. See docs/ledger.md for the concept map.
 3. Every era is a subtraction. Each dimension removes a constraint the player believed in.
 
+## Core loop
+Draw lines, buy ships, satisfy demand. Production fills depots; lines move one
+resource each; deliveries pay; ships cost credits; geography decides everything.
+
 ## The era ladder
 - 1D: one line A<->B, the ore/food loop. The line saturates; the player must expand.
 - 2D: planar routing. Crossing penalties are money. E <= 3V-6 as a felt wall.
@@ -26,12 +30,16 @@ Desktop-first (Godot 4), Steam someday.
 - Endgame antagonist: the expansion of space. Answered by density and gates.
 
 ## Systems
-- Economy (macro): systems are the graph nodes, each with a position, a demand
-  table, and planets that are facility slots. A facility's output is its base
-  rate times the host planet type's modifier (mine on mineral, farm on agri).
-  Ships carry stock along routes between systems and sell at systems whose
-  demand includes the cargo; back-haul loading on the return leg. Planet
-  levels grow with deliveries; growth creates demand.
+- Economy (macro): systems are the graph nodes, each with a position, a produces
+  table, a demands table, and a depot stock (cap 200 per resource, production
+  idles at full). Systems produce and demand directly — no slots, no modifiers.
+  Demand drains stock continuously and unpaid: consumption, not income. Routes
+  are free player-drawn lines of 2–6 stops carrying ONE resource each; ships are
+  bought per route (cost from data/ships.json) and shuttle the stops, reversing
+  at the termini. At each stop a ship unloads first (paid units x price, only
+  where the stop demands the resource) then loads (only where the stop produces
+  it). Leg time is px distance / hull speed: geography is throughput. Removing a
+  route sells its ships back at half cost (ASSET RECOVERY).
 - Fog of war: the map renders only where charted. Scouts are ships that chart
   corridors (lines, not discs). Light-lag: distant telemetry arrives late.
 - Scanner tiers gate fog strata; built from exotic resources (a separate resource
@@ -52,22 +60,26 @@ Three entries, one law. Ownership is the whole interface: the top bar shows
 owned things only.
 
 - CREDITS: the only global resource. Earned only by satisfying demand; the
-  only currency for building and investing. One global number.
-- ASSETS: ships and facilities, bought with credits. The engines of production
-  and motion — you own what moves and what makes.
+  only currency for investing. One global number.
+- ASSETS: ships, bought with credits. The engines of motion — you own what moves.
 - CUSTODY: commodities held in system depots, never owned. Converted to
   credits on delivery to demand. Everything else is spatial.
 
-Law: "You own what moves and what makes; you never own what is made."
+Law: "You own what moves; you never own what is made."
 
-Building conditions: credits + free slot + planet type.
+Route conditions: none — lines are free. Ship conditions: credits + an existing
+route. Color law: resources are shapes in tables and slots, but each route
+carries its resource's color on the map and on its tags — color is information,
+one hue per resource, from data/resources.json.
 
 ## Demo scope (current milestone)
-Two systems (Euler ore <-> Dijkstra food) linked by one route, facility slots
-on their planets, ships hauling both directions, credits accruing. Ultraviolet-void
-map with CRT overlay, plus a paradox-style UI shell built in code: top bar
-(credits, income estimate, fleet, delivered), outliner (systems, fleet), system
-panel (demand, planets, slots, build buttons), economy tabs (resources table,
-credits graph), and a MENU popup (CRT, fullscreen, quit). Facility building is
-live: spend credits on planet slots, output scales with planet-type modifiers.
-Next: dock queues.
+Four systems (Euler ore, Dijkstra food, Turing fuel, Shannon ore) producing and
+demanding directly, depot cap 200, 300 starting credits, no starting routes, no
+starting ships. The first act is the player's: select a system, NEW ROUTE, click
+stops on the map, DONE — the line is free; then buy ships in the FLEET tab.
+Routes render as polylines in their resource colors; ships shuttle the stops and
+pay on delivery to demand. Greybox UI shell built in code plus one scene
+component: top bar (MENU, CR + rate, FLEET, DELIVERED), left sidebar (SYSTEMS /
+FLEET / ECONOMY tabs: system list, route rows with ADD SHIP and REMOVE, resources
+table + credits graph), system panel (PRODUCES / DEMANDS / STOCK + draw mode),
+and a MENU popup (CRT, fullscreen, quit). Next: playtest tuning.

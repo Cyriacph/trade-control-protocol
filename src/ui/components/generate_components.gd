@@ -7,24 +7,18 @@ extends SceneTree
 ## hand-written. Re-run after changing component structure. Default
 ## theme only: no styleboxes, fonts, or colors here either. Each written
 ## scene is reloaded and instantiated to verify it is valid.
+## CORE RESET (#040): the component set is reduced to the system panel;
+## its skeleton (Scroll > %Content) is unchanged, so the scene contract
+## still holds.
 
-const FACILITY_SLOT_SCRIPT := "res://src/ui/components/facility_slot.gd"
 const SYSTEM_PANEL_SCRIPT := "res://src/ui/components/system_panel.gd"
-const FACILITY_SLOT_SCENE := "res://src/ui/components/facility_slot.tscn"
 const SYSTEM_PANEL_SCENE := "res://src/ui/components/system_panel.tscn"
 
 
 func _initialize() -> void:
-	var ok := _gen_facility_slot() and _gen_system_panel()
+	var ok := _gen_system_panel()
 	print("generator: ", "OK" if ok else "FAILED")
 	quit(0 if ok else 1)
-
-
-func _gen_facility_slot() -> bool:
-	var root := Button.new()
-	root.name = "FacilitySlot"
-	root.set_script(load(FACILITY_SLOT_SCRIPT) as Script)
-	return _save(root, FACILITY_SLOT_SCENE)
 
 
 func _gen_system_panel() -> bool:

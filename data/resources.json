@@ -1,4 +1,5 @@
 {
-	"ore": { "name": "Ore", "price": 3.0 },
-	"food": { "name": "Food", "price": 4.0 }
+	"ore": { "name": "Ore", "shape": "diamond", "route_color": "#e0a52a", "price": 5.0 },
+	"food": { "name": "Food", "shape": "hexagon", "route_color": "#55a04d", "price": 5.0 },
+	"fuel": { "name": "Fuel", "shape": "triangle", "route_color": "#c25b2e", "price": 6.0 }
 }

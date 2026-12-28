@@ -18,15 +18,31 @@ static func load_json(path: String) -> Dictionary:
 
 static func validate_world(data: Dictionary) -> void:
 	for s in data.get("systems", []):
-		for key in ["id", "name", "pos", "planets"]:
+		for key in ["id", "name", "pos", "produces", "demands"]:
 			if not s.has(key):
 				push_error("Data: system missing '%s' in %s" % [key, str(s.get("name", s))])
 		if s.get("pos", []).size() != 2:
 			push_error("Data: system pos must be [x, y]: %s" % str(s.get("name", s)))
-		for p in s.get("planets", []):
-			for key in ["id", "name", "type", "slots", "facilities"]:
-				if not p.has(key):
-					push_error("Data: planet missing '%s' in %s" % [key, str(p.get("name", p))])
-	for r in data.get("routes", []):
-		if r.size() != 2:
-			push_error("Data: route must have exactly 2 stops: %s" % str(r))
+
+
+static func validate_resources(data: Dictionary) -> void:
+	if data.is_empty():
+		push_error("Data: no resources defined")
+	for res in data:
+		for key in ["name", "shape", "route_color", "price"]:
+			if not data[res].has(key):
+				push_error("Data: resource '%s' missing '%s'" % [res, key])
+		if float(data[res].get("price", 0.0)) <= 0.0:
+			push_error("Data: resource '%s' price must be positive" % res)
+
+
+static func validate_ships(data: Dictionary) -> void:
+	if data.is_empty():
+		push_error("Data: no ship types defined")
+	for tid in data:
+		for key in ["cost", "capacity", "speed"]:
+			if not data[tid].has(key):
+				push_error("Data: ship '%s' missing '%s'" % [tid, key])
+		for key in ["cost", "capacity", "speed"]:
+			if float(data[tid].get(key, 0.0)) <= 0.0:
+				push_error("Data: ship '%s' '%s' must be positive" % [tid, key])

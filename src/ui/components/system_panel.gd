@@ -1,19 +1,16 @@
 class_name SystemPanel
 extends PanelContainer
-## Scene component: the right-side system bay (greybox pilot, #038).
-## Greybox law: default engine theme — structure and behavior only, no
-## custom styleboxes, fonts, or colors. Instantiated from
-## system_panel.tscn by ui_shell; the scene holds the static skeleton
-## (Scroll > %Content), this script populates it from economy state.
-## Both scene files are produced by generate_components.gd.
-##
-## Build flow: slots and BUILD buttons emit build_requested upward; the
-## shell wires that to economy.build_facility — the existing API, no sim
-## change (decisions #038). The UI never mutates economy state.
+## Scene component: the right-side system bay (greybox, #038/#039/#040).
+## Skeleton from system_panel.tscn (Scroll > %Content), produced by
+## generate_components.gd; all content is built here from economy state.
+## Shows the selected system's PRODUCES / DEMANDS / STOCK, then NEW ROUTE
+## buttons (one per resource, each in its route color — information, not
+## styling). Draw mode is modal: the panel lists the growing stop list,
+## system clicks append stops (consecutive duplicates skipped), DONE
+## commissions the route (free), ESC cancels (wired in main.gd).
 
-signal build_requested(planet_id: String, facility_name: String)
-
-const SLOT_SCENE_PATH := "res://src/ui/components/facility_slot.tscn"
+signal route_create_requested(resource: String, stops: Array)
+signal draw_changed
 
 @export var system_id: String = "":
 	set(v):
@@ -22,9 +19,10 @@ const SLOT_SCENE_PATH := "res://src/ui/components/facility_slot.tscn"
 			_rebuild()
 
 var economy: Economy
-var _slot_scene: PackedScene
-var _slots: Array = []
-var _build_buttons: Array = []
+var drawing := false
+var draft_resource := ""
+var draft_stops: Array = []
+var _stock_rows: Array = []
 
 @onready var _content: VBoxContainer = %Content
 
@@ -36,54 +34,145 @@ func _ready() -> void:
 
 
 func show_system(id: String) -> void:
-	## Selection entry point used by the shell.
+	## Selection entry point used by the shell. Ignored mid-draw: draw
+	## mode is modal and keeps the panel on the draft.
+	if drawing:
+		return
 	visible = id != "" and economy != null and economy.systems.has(id)
 	system_id = id if visible else ""
 
 
-func refresh() -> void:
-	## Re-read economy state after an external change (a build the shell
-	## just wired through).
-	if visible:
-		_rebuild()
+func start_draw(resource: String) -> void:
+	if system_id == "" or not economy.resources.has(resource):
+		return
+	drawing = true
+	draft_resource = resource
+	draft_stops = [system_id]
+	_rebuild()
+	draw_changed.emit()
+
+
+func append_stop(id: String) -> void:
+	if not drawing or not economy.systems.has(id):
+		return
+	if draft_stops.size() >= Economy.MAX_ROUTE_STOPS:
+		return
+	if String(draft_stops[draft_stops.size() - 1]) == id:
+		return  # consecutive duplicates are skipped, never appended
+	draft_stops.append(id)
+	_rebuild()
+	draw_changed.emit()
+
+
+func cancel_draw() -> void:
+	if not drawing:
+		return
+	drawing = false
+	draft_resource = ""
+	draft_stops = []
+	_rebuild()
+	draw_changed.emit()
+
+
+func finish_draw() -> void:
+	## Called by the shell after the economy handled the route request.
+	cancel_draw()
+
+
+func _on_done() -> void:
+	if draft_stops.size() < Economy.MIN_ROUTE_STOPS:
+		return
+	route_create_requested.emit(draft_resource, draft_stops.duplicate())
 
 
 func _process(_delta: float) -> void:
-	if visible:
-		_refresh_buttons()
-
-
-func _load_slot_scene() -> PackedScene:
-	## Lazy load: the .tscn is produced by generate_components.gd, so a
-	## preload here would break import order on a fresh checkout.
-	if _slot_scene == null:
-		_slot_scene = load(SLOT_SCENE_PATH) as PackedScene
-	return _slot_scene
+	if not visible or drawing or economy == null:
+		return
+	if not economy.systems.has(system_id):
+		return
+	var stock: Dictionary = economy.systems[system_id]["stock"]
+	for entry in _stock_rows:
+		var res: String = entry["res"]
+		if stock.has(res):
+			var line: Label = entry["label"]
+			line.text = _stock_text(res, float(stock[res]))
 
 
 func _rebuild() -> void:
 	if not is_node_ready() or economy == null:
 		return
-	if not economy.systems.has(system_id):
-		return
 	for c in _content.get_children():
 		_content.remove_child(c)
 		c.queue_free()
-	_slots.clear()
-	_build_buttons.clear()
+	_stock_rows.clear()
+	if drawing:
+		_rebuild_draw()
+		return
+	if not economy.systems.has(system_id):
+		return
 	var s: Dictionary = economy.systems[system_id]
 	_content.add_child(_label(String(s.get("name", system_id)).to_upper()))
-	_content.add_child(_label("DEMAND:"))
-	var dem: Dictionary = s.get("demand", {})
+	_content.add_child(_label("PRODUCES:"))
+	var prod: Dictionary = s["produces"]
+	if prod.is_empty():
+		_content.add_child(_label("NOTHING. A CONSUMER."))
+	for res in prod:
+		_content.add_child(_label("%s +%.1f/s" % [_res_name(String(res)), float(prod[res])]))
+	_content.add_child(_label("DEMANDS:"))
+	var dem: Dictionary = s["demands"]
 	if dem.is_empty():
 		_content.add_child(_label("NONE. A GIVER."))
 	for res in dem:
-		var line := _label("%s %.1f/s" % [_res_name(String(res)), float(dem[res])])
+		_content.add_child(_label("%s -%.1f/s" % [_res_name(String(res)), float(dem[res])]))
+	_content.add_child(_label("STOCK:"))
+	for res in s["stock"]:
+		var line := _label(_stock_text(String(res), float(s["stock"][res])))
 		_tip(line, Tooltips.resource(economy, String(res)))
 		_content.add_child(line)
-	for p in s.get("planets", []):
-		_build_planet_block(p)
-	_refresh_buttons()
+		_stock_rows.append({"res": String(res), "label": line})
+	_content.add_child(_label("NEW ROUTE:"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_content.add_child(row)
+	for res in economy.resources:
+		var res_id := String(res)
+		var b := Button.new()
+		b.text = _res_name(res_id)
+		# Resource hue on the button: color is information (one per resource).
+		b.add_theme_color_override("font_color", _route_color(res_id))
+		b.tooltip_text = (
+			"%s Free to draw. Ships are billed separately." % Tooltips.resource(economy, res_id)
+		)
+		b.pressed.connect(_on_new_route.bind(res_id))
+		row.add_child(b)
+
+
+func _rebuild_draw() -> void:
+	_content.add_child(_label("DRAWING %s LINE" % _res_name(draft_resource)))
+	_content.add_child(_label("STOPS %d / %d" % [draft_stops.size(), Economy.MAX_ROUTE_STOPS]))
+	for id in draft_stops:
+		var s: Dictionary = economy.systems.get(String(id), {})
+		_content.add_child(_label("> %s" % String(s.get("name", id)).to_upper()))
+	_content.add_child(_label("CLICK SYSTEMS ON THE MAP TO APPEND."))
+	_content.add_child(_label("ESC CANCELS. NOTHING IS CHARGED."))
+	var done := Button.new()
+	done.text = "DONE"
+	done.disabled = draft_stops.size() < Economy.MIN_ROUTE_STOPS
+	done.tooltip_text = "COMMISSION ROUTE. Free. Ships are billed separately."
+	done.pressed.connect(_on_done)
+	_content.add_child(done)
+
+
+func _on_new_route(resource: String) -> void:
+	start_draw(resource)
+
+
+func _stock_text(res: String, amount: float) -> String:
+	return "%s %.1f / %d" % [_res_name(res), amount, int(economy.depot_cap)]
+
+
+func _route_color(res: String) -> Color:
+	return Color(String(economy.resources.get(res, {}).get("route_color", "#ffffff")))
 
 
 func _label(text: String) -> Label:
@@ -101,103 +190,3 @@ func _tip(l: Label, text: String) -> void:
 
 func _res_name(res: String) -> String:
 	return String(economy.resources.get(res, {}).get("name", res)).to_upper()
-
-
-func _build_planet_block(p: Dictionary) -> void:
-	var planet_id := String(p.get("id", ""))
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	_content.add_child(box)
-	var tip := Tooltips.planet(economy, p)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	box.add_child(head)
-	var pname := _label(String(p.get("name", "")).to_upper())
-	_tip(pname, tip)
-	head.add_child(pname)
-	var ptype := String(p.get("type", ""))
-	var tname := String(economy.planet_types.get(ptype, {}).get("name", ptype)).to_upper()
-	var type_label := _label("[%s]" % tname)
-	_tip(type_label, tip)
-	head.add_child(type_label)
-	# Slots: one FacilitySlot scene instance per planet slot.
-	var slots_row := HBoxContainer.new()
-	slots_row.add_theme_constant_override("separation", 6)
-	box.add_child(slots_row)
-	var facs: Array = p.get("facilities", [])
-	for i in int(p.get("slots", 0)):
-		var slot = _load_slot_scene().instantiate()
-		if i < facs.size():
-			slot.facility_name = String(facs[i])
-			slot.state = FacilitySlot.SlotState.BUILT
-			slot.tooltip_text = Tooltips.facility(economy, String(facs[i]), p)
-		else:
-			slot.facility_name = _first_facility()
-			slot.state = FacilitySlot.SlotState.EMPTY
-			slot.tooltip_text = "EMPTY SLOT. Capacity, unmonetized."
-		slot.build_requested.connect(_on_slot_build.bind(planet_id))
-		slots_row.add_child(slot)
-		_slots.append({"slot": slot, "planet_id": planet_id, "index": i})
-	# BUILD buttons: one per facility type in data/facilities.json.
-	var build_row := HBoxContainer.new()
-	build_row.add_theme_constant_override("separation", 6)
-	box.add_child(build_row)
-	for fac_id in economy.facilities:
-		var fd: Dictionary = economy.facilities[fac_id]
-		var cost := BigNum.from(float(fd.get("cost", 0.0))).to_string_compact()
-		var b := Button.new()
-		b.text = "%s CR %s" % [String(fac_id).to_upper(), cost]
-		b.tooltip_text = Tooltips.facility(economy, String(fac_id), p)
-		b.pressed.connect(_on_build_button.bind(planet_id, String(fac_id)))
-		build_row.add_child(b)
-		_build_buttons.append({"button": b, "planet_id": planet_id, "fac_id": String(fac_id)})
-
-
-func _first_facility() -> String:
-	## Click target for empty slots: the first facility type in data.
-	for fac_id in economy.facilities:
-		return String(fac_id)
-	return ""
-
-
-func _on_slot_build(facility_name: String, planet_id: String) -> void:
-	build_requested.emit(planet_id, facility_name)
-
-
-func _on_build_button(planet_id: String, fac_id: String) -> void:
-	build_requested.emit(planet_id, fac_id)
-
-
-func _refresh_buttons() -> void:
-	if not economy.systems.has(system_id):
-		return
-	var s: Dictionary = economy.systems[system_id]
-	for entry in _build_buttons:
-		var p := _find_planet(s, String(entry["planet_id"]))
-		if p.is_empty():
-			continue
-		var full: bool = p.get("facilities", []).size() >= int(p.get("slots", 0))
-		var fd: Dictionary = economy.facilities.get(String(entry["fac_id"]), {})
-		var cost := BigNum.from(float(fd.get("cost", 0.0)))
-		var b: Button = entry["button"]
-		b.disabled = full or not economy.can_afford(cost)
-	# Slot states follow the planet facilities arrays.
-	for entry in _slots:
-		var p := _find_planet(s, String(entry["planet_id"]))
-		if p.is_empty():
-			continue
-		var facs: Array = p.get("facilities", [])
-		var i: int = entry["index"]
-		var slot = entry["slot"]
-		if i < facs.size():
-			slot.facility_name = String(facs[i])
-			slot.state = FacilitySlot.SlotState.BUILT
-		else:
-			slot.state = FacilitySlot.SlotState.EMPTY
-
-
-func _find_planet(s: Dictionary, planet_id: String) -> Dictionary:
-	for p in s.get("planets", []):
-		if String(p.get("id", "")) == planet_id:
-			return p
-	return {}
