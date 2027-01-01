@@ -1,16 +1,16 @@
 class_name SystemPanel
 extends PanelContainer
-## Scene component: the right-side system bay (greybox, #038/#039/#040).
+## Scene component: the right-side system bay (greybox, #038/#039/#040/#041).
 ## Skeleton from system_panel.tscn (Scroll > %Content), produced by
 ## generate_components.gd; all content is built here from economy state.
-## Shows the selected system's PRODUCES / DEMANDS / STOCK, then NEW ROUTE
+## Shows the selected system's PRODUCES / DEMANDS / STOCK, then NEW LINE
 ## buttons (one per resource, each in its route color — information, not
-## styling). Draw mode is modal: the panel lists the growing stop list,
-## system clicks append stops (consecutive duplicates skipped), DONE
-## commissions the route (free), ESC cancels (wired in main.gd).
+## styling). Clicking a button ARMS line drawing for that resource: the
+## armed button stays highlighted (default-theme toggle), and the map
+## switches to drag-create. ESC or re-clicking the button disarms.
+## Line creation itself is the map's drag mechanic (decisions #041).
 
-signal route_create_requested(resource: String, stops: Array)
-signal draw_changed
+signal armed_changed
 
 @export var system_id: String = "":
 	set(v):
@@ -19,10 +19,9 @@ signal draw_changed
 			_rebuild()
 
 var economy: Economy
-var drawing := false
-var draft_resource := ""
-var draft_stops: Array = []
+var armed_resource := ""
 var _stock_rows: Array = []
+var _line_buttons: Dictionary = {}
 
 @onready var _content: VBoxContainer = %Content
 
@@ -34,59 +33,43 @@ func _ready() -> void:
 
 
 func show_system(id: String) -> void:
-	## Selection entry point used by the shell. Ignored mid-draw: draw
-	## mode is modal and keeps the panel on the draft.
-	if drawing:
-		return
+	## Selection entry point used by the shell.
 	visible = id != "" and economy != null and economy.systems.has(id)
 	system_id = id if visible else ""
 
 
-func start_draw(resource: String) -> void:
-	if system_id == "" or not economy.resources.has(resource):
+func arm(resource: String) -> void:
+	if not economy.resources.has(resource):
 		return
-	drawing = true
-	draft_resource = resource
-	draft_stops = [system_id]
-	_rebuild()
-	draw_changed.emit()
+	armed_resource = resource
+	_update_line_buttons()
+	armed_changed.emit()
 
 
-func append_stop(id: String) -> void:
-	if not drawing or not economy.systems.has(id):
+func disarm() -> void:
+	if armed_resource == "":
 		return
-	if draft_stops.size() >= Economy.MAX_ROUTE_STOPS:
-		return
-	if String(draft_stops[draft_stops.size() - 1]) == id:
-		return  # consecutive duplicates are skipped, never appended
-	draft_stops.append(id)
-	_rebuild()
-	draw_changed.emit()
+	armed_resource = ""
+	_update_line_buttons()
+	armed_changed.emit()
 
 
-func cancel_draw() -> void:
-	if not drawing:
-		return
-	drawing = false
-	draft_resource = ""
-	draft_stops = []
-	_rebuild()
-	draw_changed.emit()
+func _on_line_button(resource: String) -> void:
+	## Re-clicking the armed button disarms; any other arms that resource.
+	if armed_resource == resource:
+		disarm()
+	else:
+		arm(resource)
 
 
-func finish_draw() -> void:
-	## Called by the shell after the economy handled the route request.
-	cancel_draw()
-
-
-func _on_done() -> void:
-	if draft_stops.size() < Economy.MIN_ROUTE_STOPS:
-		return
-	route_create_requested.emit(draft_resource, draft_stops.duplicate())
+func _update_line_buttons() -> void:
+	for res_id in _line_buttons:
+		var b: Button = _line_buttons[res_id]
+		b.set_pressed_no_signal(String(res_id) == armed_resource)
 
 
 func _process(_delta: float) -> void:
-	if not visible or drawing or economy == null:
+	if not visible or economy == null:
 		return
 	if not economy.systems.has(system_id):
 		return
@@ -105,9 +88,7 @@ func _rebuild() -> void:
 		_content.remove_child(c)
 		c.queue_free()
 	_stock_rows.clear()
-	if drawing:
-		_rebuild_draw()
-		return
+	_line_buttons.clear()
 	if not economy.systems.has(system_id):
 		return
 	var s: Dictionary = economy.systems[system_id]
@@ -130,7 +111,7 @@ func _rebuild() -> void:
 		_tip(line, Tooltips.resource(economy, String(res)))
 		_content.add_child(line)
 		_stock_rows.append({"res": String(res), "label": line})
-	_content.add_child(_label("NEW ROUTE:"))
+	_content.add_child(_label("NEW LINE:"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	_content.add_child(row)
@@ -138,33 +119,17 @@ func _rebuild() -> void:
 		var res_id := String(res)
 		var b := Button.new()
 		b.text = _res_name(res_id)
+		b.toggle_mode = true
 		# Resource hue on the button: color is information (one per resource).
 		b.add_theme_color_override("font_color", _route_color(res_id))
 		b.tooltip_text = (
-			"%s Free to draw. Ships are billed separately." % Tooltips.resource(economy, res_id)
+			"%s Arm, then drag ring to ring on the map. ESC disarms."
+			% Tooltips.resource(economy, res_id)
 		)
-		b.pressed.connect(_on_new_route.bind(res_id))
+		b.pressed.connect(_on_line_button.bind(res_id))
 		row.add_child(b)
-
-
-func _rebuild_draw() -> void:
-	_content.add_child(_label("DRAWING %s LINE" % _res_name(draft_resource)))
-	_content.add_child(_label("STOPS %d / %d" % [draft_stops.size(), Economy.MAX_ROUTE_STOPS]))
-	for id in draft_stops:
-		var s: Dictionary = economy.systems.get(String(id), {})
-		_content.add_child(_label("> %s" % String(s.get("name", id)).to_upper()))
-	_content.add_child(_label("CLICK SYSTEMS ON THE MAP TO APPEND."))
-	_content.add_child(_label("ESC CANCELS. NOTHING IS CHARGED."))
-	var done := Button.new()
-	done.text = "DONE"
-	done.disabled = draft_stops.size() < Economy.MIN_ROUTE_STOPS
-	done.tooltip_text = "COMMISSION ROUTE. Free. Ships are billed separately."
-	done.pressed.connect(_on_done)
-	_content.add_child(done)
-
-
-func _on_new_route(resource: String) -> void:
-	start_draw(resource)
+		_line_buttons[res_id] = b
+	_update_line_buttons()
 
 
 func _stock_text(res: String, amount: float) -> String:

@@ -1,9 +1,11 @@
 extends Node2D
 ## Wires the pure economy to its views. The only scene in the game.
 ## Selection hub: map clicks and sidebar clicks both route through
-## _on_selection_changed — except in draw mode, which is modal: system
-## clicks append stops to the draft route instead of selecting, and ESC
-## cancels the draft. The CRT toggle stays consistent between F1 and the
+## _on_selection_changed. Line drawing is the map's Mini Metro drag
+## mechanic (decisions #041): the map emits drag requests, main forwards
+## them to the shell, and only the shell calls the economy. While a
+## resource is armed the map swallows drags for create; ESC disarms and
+## cancels any drag. The CRT toggle stays consistent between F1 and the
 ## menu checkbox; menus never pause the sim (presence law).
 
 var economy: Economy
@@ -37,8 +39,11 @@ func _ready() -> void:
 	crt_overlay.visible = false
 	shell.layout_refit.connect(_center_map)
 	map_view.selection_changed.connect(_on_selection_changed)
+	map_view.route_create_requested.connect(_on_map_route_create)
+	map_view.route_extend_requested.connect(_on_map_route_extend)
+	map_view.route_insert_requested.connect(_on_map_route_insert)
 	shell.system_selected.connect(_on_selection_changed)
-	shell.draw_changed.connect(_sync_draw_mode)
+	shell.armed_changed.connect(_sync_armed)
 	shell.crt_toggled.connect(_on_crt_toggled)
 	shell.fullscreen_toggled.connect(_on_fullscreen_toggled)
 	shell.quit_pressed.connect(_on_quit_pressed)
@@ -46,20 +51,25 @@ func _ready() -> void:
 
 
 func _on_selection_changed(system_id: String) -> void:
-	# Draw mode is modal: system clicks append stops, nothing selects.
-	if shell.is_drawing():
-		if system_id != "":
-			shell.append_draw_stop(system_id)
-		return
 	map_view.selected_system = system_id
 	shell.show_system(system_id)
 
 
-func _sync_draw_mode() -> void:
-	## Push the draft state to the map for the live line preview.
-	map_view.draw_mode = shell.is_drawing()
-	map_view.draft_resource = shell.draw_resource()
-	map_view.draft_stops = shell.draw_stops()
+func _sync_armed() -> void:
+	## Armed state lives in the system panel; the map reads it for input.
+	map_view.armed_resource = shell.armed_resource()
+
+
+func _on_map_route_create(resource: String, stops: Array) -> void:
+	shell.create_line(resource, stops)
+
+
+func _on_map_route_extend(route_id: int, stop: String, at_end: int) -> void:
+	shell.extend_line(route_id, stop, at_end)
+
+
+func _on_map_route_insert(route_id: int, index: int, stop: String) -> void:
+	shell.insert_line_stop(route_id, index, stop)
 
 
 func _center_map() -> void:
@@ -72,14 +82,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_crt"):
 		_set_crt(not crt_overlay.visible)
 		return
-	if (
-		event is InputEventKey
-		and event.pressed
-		and event.keycode == KEY_ESCAPE
-		and shell.is_drawing()
-	):
-		shell.cancel_draw()
-		get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if shell.is_armed() or map_view.is_dragging():
+			map_view.cancel_drag()
+			shell.disarm()
+			get_viewport().set_input_as_handled()
 
 
 func _on_crt_toggled(on: bool) -> void:

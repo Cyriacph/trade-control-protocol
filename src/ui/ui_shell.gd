@@ -1,9 +1,9 @@
 class_name UIShell
 extends CanvasLayer
-## Interface shell (greybox law, decisions #038/#040): default engine
+## Interface shell (greybox law, decisions #038/#040/#041): default engine
 ## theme everywhere — no custom styleboxes, fonts, or colors (native
 ## tooltips carry the deadpan voice; resource hues on route tags and
-## NEW ROUTE buttons are information, not styling). Structure: layer 120
+## NEW LINE buttons are information, not styling). Structure: layer 120
 ## above the CRT overlay (100); top bar 60px full width; left sidebar
 ## 280px (SYSTEMS / FLEET / ECONOMY tabs); system panel 380px from its
 ## .tscn scene component. Explicit rects re-fit on resize; the map center
@@ -15,7 +15,7 @@ signal fullscreen_toggled(on: bool)
 signal quit_pressed
 signal menu_opened
 signal layout_refit
-signal draw_changed
+signal armed_changed
 
 const TOP_BAR_H := 60.0
 const SIDEBAR_W := 280.0
@@ -70,8 +70,7 @@ func _build() -> void:
 	system_panel = _load_panel_scene().instantiate() as SystemPanel
 	system_panel.economy = economy
 	root.add_child(system_panel)
-	system_panel.route_create_requested.connect(_on_route_create_requested)
-	system_panel.draw_changed.connect(func() -> void: draw_changed.emit())
+	system_panel.armed_changed.connect(func() -> void: armed_changed.emit())
 	menu = MenuPopup.new()
 	root.add_child(menu)
 	menu.crt_toggled.connect(func(on: bool) -> void: crt_toggled.emit(on))
@@ -97,9 +96,19 @@ func _on_route_remove_requested(route_id: int) -> void:
 	economy.remove_route(route_id)
 
 
-func _on_route_create_requested(resource: String, stops: Array) -> void:
-	economy.create_route(resource, stops)
-	system_panel.finish_draw()
+func create_line(resource: String, stops: Array) -> void:
+	## Map drag-create lands here (main.gd forwards the map's signal);
+	## the sim validates. A created line disarms the panel.
+	if economy.create_route(resource, stops) >= 0:
+		system_panel.disarm()
+
+
+func extend_line(route_id: int, stop: String, at_end: int) -> void:
+	economy.extend_route(route_id, stop, at_end)
+
+
+func insert_line_stop(route_id: int, index: int, stop: String) -> void:
+	economy.insert_stop(route_id, index, stop)
 
 
 func _layout() -> void:
@@ -136,30 +145,20 @@ func _on_menu_pressed() -> void:
 
 
 func show_system(id: String) -> void:
-	if system_panel.drawing:
-		return  # draw mode is modal; selection waits
 	sidebar.set_selected(id)
 	system_panel.show_system(id)
 
 
-func is_drawing() -> bool:
-	return system_panel.drawing
+func is_armed() -> bool:
+	return system_panel.armed_resource != ""
 
 
-func append_draw_stop(id: String) -> void:
-	system_panel.append_stop(id)
+func armed_resource() -> String:
+	return system_panel.armed_resource
 
 
-func cancel_draw() -> void:
-	system_panel.cancel_draw()
-
-
-func draw_resource() -> String:
-	return system_panel.draft_resource
-
-
-func draw_stops() -> Array:
-	return system_panel.draft_stops
+func disarm() -> void:
+	system_panel.disarm()
 
 
 func set_crt_state(on: bool) -> void:

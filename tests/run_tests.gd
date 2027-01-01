@@ -17,6 +17,8 @@ func _init() -> void:
 	_test_leg_times()
 	_test_buy_and_remove()
 	_test_delivery()
+	_test_route_edits()
+	_test_live_edit()
 	print("== %d failure(s) ==" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -185,3 +187,91 @@ func _test_delivery() -> void:
 		"cargo lands in depot stock",
 		absf(float(e.systems["dijkstra"]["stock"]["ore"]) - 10.0) < 1e-6
 	)
+
+
+func _stops_match(e: Economy, rid: int, expected: Array) -> bool:
+	var r := e.route_by_id(rid)
+	if r.is_empty():
+		return false
+	var stops: Array = r["stops"]
+	if stops.size() != expected.size():
+		return false
+	for i in stops.size():
+		if String(stops[i]) != String(expected[i]):
+			return false
+	return true
+
+
+func _test_route_edits() -> void:
+	print("[RouteEdits]")
+	var e := _fresh_economy()
+	var rid := e.create_route("ore", ["euler", "dijkstra"])
+	_check("extend end 1 appends", e.extend_route(rid, "turing", 1))
+	_check("stops after append", _stops_match(e, rid, ["euler", "dijkstra", "turing"]))
+	_check("extend end 0 prepends", e.extend_route(rid, "shannon", 0))
+	_check("stops after prepend", _stops_match(e, rid, ["shannon", "euler", "dijkstra", "turing"]))
+	_check("consecutive dup at end 0 rejected", not e.extend_route(rid, "shannon", 0))
+	_check("consecutive dup at end 1 rejected", not e.extend_route(rid, "turing", 1))
+	_check(
+		"stops unchanged after dup rejects",
+		_stops_match(e, rid, ["shannon", "euler", "dijkstra", "turing"])
+	)
+	_check("insert preserves order", e.insert_stop(rid, 1, "turing"))
+	_check(
+		"stops after insert",
+		_stops_match(e, rid, ["shannon", "turing", "euler", "dijkstra", "turing"])
+	)
+	_check("insert consecutive dup rejected", not e.insert_stop(rid, 2, "turing"))
+	_check("insert at front works", e.insert_stop(rid, 0, "euler"))
+	_check(
+		"stops after front insert",
+		_stops_match(e, rid, ["euler", "shannon", "turing", "euler", "dijkstra", "turing"])
+	)
+	# Six stops now: the cap blocks any further edit.
+	_check("extend at cap rejected", not e.extend_route(rid, "euler", 1))
+	_check("insert at cap rejected", not e.insert_stop(rid, 1, "euler"))
+	_check("unknown route extend rejected", not e.extend_route(999, "turing", 1))
+	_check("unknown route insert rejected", not e.insert_stop(999, 0, "turing"))
+	_check("unknown stop extend rejected", not e.extend_route(rid, "zwicky", 1))
+	_check("unknown stop insert rejected", not e.insert_stop(rid, 0, "zwicky"))
+
+
+func _test_live_edit() -> void:
+	print("[LiveEdit]")
+	# EXTEND: a ship mid-leg keeps its leg and cargo, then follows the
+	# new sequence — the extended terminal is no longer a terminus.
+	var e := _fresh_economy()
+	e.tick(10.0)  # Euler ore depot to 10 units
+	var rid := e.create_route("ore", ["euler", "dijkstra"])
+	e.buy_ship(rid, "shuttle")
+	var leg := e.leg_seconds("euler", "dijkstra")
+	e.tick(leg * 0.5)
+	_check(
+		"mid-leg progress",
+		float(e.ships[0]["progress"]) > 0.4 and float(e.ships[0]["progress"]) < 0.6
+	)
+	_check("mid-leg cargo aboard", absf(float(e.ships[0]["cargo"]) - 10.0) < 1e-9)
+	_check("extend mid-leg succeeds", e.extend_route(rid, "turing", 1))
+	_check("ship not despawned by extend", e.ships.size() == 1)
+	_check("ship keeps cargo on extend", absf(float(e.ships[0]["cargo"]) - 10.0) < 1e-9)
+	_check(
+		"ship keeps its leg on extend",
+		String(e.ships[0]["from_id"]) == "euler" and String(e.ships[0]["to_id"]) == "dijkstra"
+	)
+	e.tick(leg * 0.5 + 0.01)  # arrive at Dijkstra
+	_check("delivery still pays after extend", absf(e.delivered - 10.0) < 1e-9)
+	_check("ship adapts: next stop is turing", String(e.ships[0]["to_id"]) == "turing")
+	# INSERT: a ship mid-leg survives an insert between its leg endpoints.
+	var d := _fresh_economy()
+	d.tick(10.0)
+	var rid2 := d.create_route("ore", ["euler", "dijkstra"])
+	d.buy_ship(rid2, "shuttle")
+	var leg2 := d.leg_seconds("euler", "dijkstra")
+	d.tick(leg2 * 0.5)
+	_check("insert mid-leg succeeds", d.insert_stop(rid2, 1, "turing"))
+	_check("ship not despawned by insert", d.ships.size() == 1)
+	_check("ship keeps cargo on insert", absf(float(d.ships[0]["cargo"]) - 10.0) < 1e-9)
+	_check("ship keeps its leg on insert", String(d.ships[0]["to_id"]) == "dijkstra")
+	d.tick(leg2 * 0.5 + 0.01)  # arrive at Dijkstra
+	_check("delivery still pays after insert", absf(d.delivered - 10.0) < 1e-9)
+	_check("ship follows new sequence: next is turing", String(d.ships[0]["to_id"]) == "turing")

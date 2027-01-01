@@ -7,6 +7,9 @@ extends RefCounted
 ## route and shuttle its stops (reversing at the termini, Mini Metro
 ## style): UNLOAD first (paid only where the stop demands the resource),
 ## then LOAD (only where the stop produces it). One line, one resource.
+## Ship legs are ID-based (from_id -> to_id), so route edits never reset
+## a ship: its current leg survives untouched and its remaining stop
+## sequence is recomputed at each arrival from the route's current stops.
 
 const MAX_ROUTE_STOPS := 6
 const MIN_ROUTE_STOPS := 2
@@ -92,6 +95,60 @@ func create_route(resource: String, stops: Array) -> int:
 	return _route_seq
 
 
+func _edit_error(route_id: int, r: Dictionary, stop: String, action: String) -> String:
+	## Shared loud validation for route stop edits; "" means proceed.
+	if r.is_empty():
+		return "Economy: %s unknown route %d" % [action, route_id]
+	if not systems.has(stop):
+		return "Economy: %s unknown system '%s'" % [action, stop]
+	if r["stops"].size() >= MAX_ROUTE_STOPS:
+		return "Economy: %s max %d stops" % [action, MAX_ROUTE_STOPS]
+	return ""
+
+
+func extend_route(route_id: int, stop: String, at_end: int) -> bool:
+	## Append a stop to end 0 (new first stop) or 1 (new last stop). Free.
+	## Consecutive duplicates are rejected SILENTLY (false, no error);
+	## unknown route/stop and the 6-stop cap fail loudly. Ships adapt
+	## live — id-based legs mean nothing here touches them.
+	var r := route_by_id(route_id)
+	var err := _edit_error(route_id, r, stop, "extend_route")
+	if err != "":
+		push_error(err)
+		return false
+	var stops: Array = r["stops"]
+	var terminal := String(stops[0]) if at_end == 0 else String(stops[stops.size() - 1])
+	if terminal == stop:
+		return false  # consecutive duplicate, silent
+	if at_end == 0:
+		stops.push_front(stop)
+	else:
+		stops.append(stop)
+	return true
+
+
+func insert_stop(route_id: int, index: int, stop: String) -> bool:
+	## Insert a stop at position index (0..size), preserving order. Free.
+	## Consecutive duplicates are rejected silently (the route shape law
+	## forbids them); unknown route/stop, bad index, and the 6-stop cap
+	## fail loudly. Ships adapt live — id-based legs, untouched here.
+	var r := route_by_id(route_id)
+	var err := _edit_error(route_id, r, stop, "insert_stop")
+	if err != "":
+		push_error(err)
+		return false
+	var stops: Array = r["stops"]
+	if index < 0 or index > stops.size():
+		push_error("Economy: insert_stop index %d out of range" % index)
+		return false
+	if index > 0 and String(stops[index - 1]) == stop:
+		return false  # consecutive duplicate, silent
+	if index < stops.size() and String(stops[index]) == stop:
+		return false  # consecutive duplicate, silent
+	stops.insert(index, stop)
+	return true
+
+
 func remove_route(route_id: int) -> float:
 	## Free. Ships on the route are sold back at half cost — ASSET
 	## RECOVERY. Returns the total credits recovered (0.0 on unknown id,
@@ -139,10 +196,12 @@ func buy_ship(route_id: int, type_id: String = "") -> bool:
 		)
 		return false
 	_spend(cost)
+	var stops: Array = r["stops"]
 	var s := {
 		"route_id": route_id,
 		"type": tid,
-		"stop_index": 0,
+		"from_id": String(stops[0]),
+		"to_id": String(stops[1]),
 		"dir": 1,
 		"progress": 0.0,
 		"cargo": 0.0,
@@ -150,7 +209,7 @@ func buy_ship(route_id: int, type_id: String = "") -> bool:
 	ships.append(s)
 	# Spawn at the first stop and run the stop routine once, so a producer
 	# origin loads immediately (same courtesy the old starter fleet had).
-	_service_stop(s, r)
+	_service_stop(s, r, String(stops[0]))
 	return true
 
 
@@ -186,15 +245,14 @@ func leg_seconds(a_id: String, b_id: String, type_id: String = "") -> float:
 
 
 func ship_leg_endpoints(s: Dictionary) -> Array:
-	## [from, to] system positions for the ship's current leg. Empty-route
-	## ships (cannot happen through the API) yield [ZERO, ZERO].
-	var r := route_by_id(int(s["route_id"]))
-	if r.is_empty():
+	## [from, to] system positions for the ship's current leg. Legs are
+	## id-based, so they survive route edits untouched. Unknown ids yield
+	## [ZERO, ZERO].
+	var from_id := String(s["from_id"])
+	var to_id := String(s["to_id"])
+	if not systems.has(from_id) or not systems.has(to_id):
 		return [Vector2.ZERO, Vector2.ZERO]
-	var stops: Array = r["stops"]
-	var a: Vector2 = systems[String(stops[int(s["stop_index"])])]["pos"]
-	var b: Vector2 = systems[String(stops[int(s["stop_index"]) + int(s["dir"])])]["pos"]
-	return [a, b]
+	return [systems[from_id]["pos"], systems[to_id]["pos"]]
 
 
 func ship_position(s: Dictionary) -> Vector2:
@@ -223,10 +281,7 @@ func _advance_ship(s: Dictionary, delta: float) -> void:
 	var r := route_by_id(int(s["route_id"]))
 	if r.is_empty():
 		return
-	var stops: Array = r["stops"]
-	var from_id := String(stops[int(s["stop_index"])])
-	var to_id := String(stops[int(s["stop_index"]) + int(s["dir"])])
-	var leg := leg_seconds(from_id, to_id, String(s["type"]))
+	var leg := leg_seconds(String(s["from_id"]), String(s["to_id"]), String(s["type"]))
 	if leg <= 0.0:
 		push_error("Economy: ship leg must have positive distance and speed")
 		return
@@ -237,20 +292,31 @@ func _advance_ship(s: Dictionary, delta: float) -> void:
 
 
 func _arrive(s: Dictionary, r: Dictionary) -> void:
-	## Advance one stop; reverse at the termini (ping-pong shuttle, so the
-	## map polyline is exactly the flown legs).
+	## Service the arrived stop, then pick the next leg from the route's
+	## CURRENT stop list — this is where live adaptation happens: the
+	## remaining sequence is recomputed from where the ship actually is.
 	var stops: Array = r["stops"]
 	var n := stops.size()
-	s["stop_index"] = int(s["stop_index"]) + int(s["dir"])
-	if int(s["stop_index"]) == 0 or int(s["stop_index"]) == n - 1:
+	var arrived := String(s["to_id"])
+	_service_stop(s, r, arrived)
+	var idx := stops.find(arrived)
+	if idx < 0:
+		push_error("Economy: ship arrived at a stop no longer on the route")
+		return
+	if idx == 0 or idx == n - 1:
+		s["dir"] = -int(s["dir"])  # reverse at the termini (ping-pong)
+	var next_idx := idx + int(s["dir"])
+	if next_idx < 0 or next_idx > n - 1:
 		s["dir"] = -int(s["dir"])
-	_service_stop(s, r)
+		next_idx = idx + int(s["dir"])
+	s["from_id"] = arrived
+	s["to_id"] = String(stops[next_idx])
 
 
-func _service_stop(s: Dictionary, r: Dictionary) -> void:
+func _service_stop(s: Dictionary, r: Dictionary, stop_id: String) -> void:
 	## UNLOAD first, then LOAD. Ships carry only their route's resource.
 	var res := String(r["resource"])
-	var stop: Dictionary = systems[String(r["stops"][int(s["stop_index"])])]
+	var stop: Dictionary = systems[stop_id]
 	var cargo := float(s["cargo"])
 	if cargo > 0.0 and stop["demands"].has(res):
 		stop["stock"][res] = float(stop["stock"].get(res, 0.0)) + cargo
